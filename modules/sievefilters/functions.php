@@ -148,6 +148,7 @@ if (!hm_exists('get_mailbox_filters')) {
         $script_list = '';
         foreach ($scripts_sorted as $script_name => $sc) {
             $exp_name = explode('-', $script_name);
+            $base_class = end($exp_name) == 'cyphtfilter' ? 'filter' : 'script';
             if ($sc === PHP_INT_MAX) {
                 $is_disabled = strpos($script_name, 'sdisabled_') === 0;
                 $ext_name = $is_disabled ? substr($script_name, strlen('sdisabled_')) : $script_name;

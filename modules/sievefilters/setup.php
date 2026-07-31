@@ -230,7 +230,7 @@ return array(
         'custom_action_error' => array(FILTER_UNSAFE_RAW, false),
         'apply_success' => array(FILTER_VALIDATE_BOOL, false),
         'apply_count' => array(FILTER_VALIDATE_INT, false),
-        'custom_action' => array(FILTER_UNSAFE_RAW, FILTER_REQUIRE_ARRAY, false)
+        'custom_action' => array(FILTER_UNSAFE_RAW, FILTER_REQUIRE_ARRAY, false),
         'new_script_name' => array(FILTER_UNSAFE_RAW, false),
     ),
     'allowed_get' => array(),
