@@ -77,15 +77,11 @@ function populateActionRows($table, actions) {
         // Set action type; trigger('change') re-builds the value field
         $row.find('.sieve_actions_select').val(action.action).trigger('change');
 
-        // Extra option value (mailbox actions: set by the account picker)
-        const savedActionDef = get_account_actions().find(function (a) { return a.name === action.action; });
-        if (!savedActionDef || savedActionDef.type !== 'mailbox') {
-            $row.find('[name^=sieve_selected_extra_action_value]').val(action.extra_option_value || '');
-        }
-
-        // For non-mailbox types the value field is replaced synchronously by the change handler
+        // For non-mailbox types the value field is replaced synchronously by the change handler;
+        // mailbox types get their account and folder from the row's default_* attributes
         const actionDef = hm_sieve_possible_actions().find(function (a) { return a.name === action.action; });
         if (!actionDef || actionDef.type !== 'mailbox') {
+            $row.find('[name^=sieve_selected_extra_action_value]').val(action.extra_option_value || '');
             const $vf = $row.find('[name^=sieve_selected_action_value]');
             if ($vf.is('input'))    { $vf.val(action.value || ''); }
             else if ($vf.is('textarea')) { $vf.text(action.value || ''); }
@@ -242,7 +238,7 @@ function handleApplyCustomAction() {
         });
     });
 
-    $(document).off('click', '.custom_action_btn').on('click', '.custom_action_btn', function (e) {
+    $(document).off('click', '.custom_action_btn').on('click', '.custom_action_btn', with_sieve_extensions(function () { return $(this).attr('data-imap-account'); }, function (e) {
         e.preventDefault();
 
         const actions     = JSON.parse($(this).attr('data-actions') || '[]');
@@ -258,8 +254,6 @@ function handleApplyCustomAction() {
 
         // Set global account so get_account_actions() works for mailbox AJAX
         current_account = currentImapAccount;
-        current_account_element = null;
-        custom_action_context = true;
 
         // Load fresh template into modal
         const templateEl = document.querySelector('#custom_action_template');
@@ -317,5 +311,5 @@ function handleApplyCustomAction() {
             });
             }
         );
-    });
+    }));
 }
