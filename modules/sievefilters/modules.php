@@ -1468,7 +1468,7 @@ class Hm_Output_account_sieve_filters extends Hm_Output_Module {
         $res .= '<button type="button" class="btn-close sieve-info-bubble-close" aria-label="' . $this->trans('Close') . '"></button>';
         $res .= '</div>';
         $res .= '<div class="mb-3">';
-        $res .= '<button class="add_filter btn btn-primary me-2" account="'.$mailbox['name'].'"  sieve_extensions=\'' . json_encode($mailbox['sieve_extensions']) . '\'>Add Filter</button> <button  account="'.$mailbox['name'].'" class="add_script btn btn-light border">Add Script</button>';
+        $res .= '<button class="add_filter btn btn-primary me-2" account="'.$mailbox['name'].'">Add Filter</button> <button  account="'.$mailbox['name'].'" class="add_script btn btn-light border">Add Script</button>';
         $res .= '</div>';
         $res .= '<div class="table-responsive rounded-3 border shadow-sm">';
         $res .= '<table class="filter_details table table-striped table-hover table-sm m-0"><tbody>';
