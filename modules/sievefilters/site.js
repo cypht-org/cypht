@@ -9,11 +9,21 @@ var is_editing_script = false;
 var current_editing_script_name = "";
 // var hm_sieve_current_account = "";
 var current_account;
-var current_account_element;
 var mailbox_folders_cache = {};
 var imap_accounts_cache = null;
-// Custom actions run over IMAP: copy/move need no sieve extension and can target another account
-var custom_action_context = false;
+
+// Action rows can be dragged in every modal: enable sorting on the grabbed list, before Sortable needs the event
+document.addEventListener('pointerdown', function (e) {
+    const handle = e.target.closest && e.target.closest('.filter_actions_modal_table .drag-handle');
+    if (handle && !Sortable.get(handle.closest('tr').parentNode)) {
+        new Sortable(handle.closest('tr').parentNode, {
+            handle: '.drag-handle',
+            animation: 150,
+            ghostClass: 'sortable-ghost',
+            forceFallback: true,
+        });
+    }
+}, true);
 var is_editing_filter = false;
 var current_editing_filter_name = '';
 
@@ -202,7 +212,6 @@ var hm_sieve_possible_actions = function() {
             placeholder: 'Mailbox Name (Folder)',
             type: 'mailbox',
             extra_field: false,
-            require: 'fileinto',
         },
         {
             name: 'move',
@@ -210,7 +219,6 @@ var hm_sieve_possible_actions = function() {
             placeholder: 'Mailbox Name (Folder)',
             type: 'mailbox',
             extra_field: false,
-            require: 'fileinto',
         },
         {
             name: 'flag',
@@ -290,53 +298,53 @@ var hm_sieve_possible_actions = function() {
     return actions;
 };
 
-var find_account_element = function(account_name) {
-    const accountElement = $('.add_filter, .edit_filter, .edit_script, .add_custom_action').filter(function () {
-        return $(this).attr('account') === account_name ||
-            $(this).attr('imap_account') === account_name;
-    }).first();
-
-    return accountElement.length ? accountElement : null;
-};
-
 /**
- * Fetch the sieve extensions for a custom actions dropdown when it is opened.
+ * Sieve extensions per account, fetched once. A failed fetch counts as none.
  */
-$(document).on('click', '#filter_message, #message_custom_actions_toggle', function () {
-    const button = $(this).siblings('.custom-actions').find('.add_custom_action');
-    if (!button.length || button.attr('sieve_extensions')) {
+var sieve_extensions_by_account = {};
+var sieve_extensions_waiting = {};
+function load_sieve_extensions(account, callback = () => {}) {
+    if (sieve_extensions_by_account[account]) {
+        callback();
         return;
     }
-    button.attr('sieve_extensions', '[]');
+    if (sieve_extensions_waiting[account]) {
+        sieve_extensions_waiting[account].push(callback);
+        return;
+    }
+    sieve_extensions_waiting[account] = [callback];
+    const finish = function (extensions) {
+        sieve_extensions_by_account[account] = extensions;
+        sieve_extensions_waiting[account].forEach((waiting) => waiting());
+        delete sieve_extensions_waiting[account];
+    };
     Hm_Ajax.request(
         [{'name': 'hm_ajax_hook', 'value': 'ajax_sieve_extensions'},
-         {'name': 'imap_account', 'value': button.attr('account')}],
-        function (res) {
-            button.attr('sieve_extensions', JSON.stringify(Object.values(res.sieve_extensions || {})));
-        },
+         {'name': 'imap_account', 'value': account}],
+        (res) => finish(Object.values((res && res.sieve_extensions) || {})),
         [],
-        true
+        true,
+        undefined,
+        () => finish([])
     );
-});
+}
+
+/**
+ * Event handler that runs once the extensions of its account are known.
+ */
+function with_sieve_extensions(get_account, handler) {
+    return function (e) {
+        e.preventDefault();
+        load_sieve_extensions(get_account.call(this), () => handler.call(this, e));
+    };
+}
 
 var get_account_actions = () => {
-    if (!current_account_element || !current_account_element.length) {
-        current_account_element = find_account_element(current_account);
-    }
-
-    const extensionsAttr = current_account_element
-        ? current_account_element.attr('sieve_extensions')
-        : null;
-    const extensions = extensionsAttr ? JSON.parse(extensionsAttr) : [];
-    let possible_actions = hm_sieve_possible_actions();
-
-    possible_actions = possible_actions.filter((value) => {
-        return ! value.hasOwnProperty('require') || extensions.includes(value.require)
-            || (custom_action_context && value.type === 'mailbox')
-    })
-
-    return possible_actions;
-}
+    const extensions = sieve_extensions_by_account[current_account] || [];
+    return hm_sieve_possible_actions().filter((value) => {
+        return !value.hasOwnProperty('require') || extensions.includes(value.require);
+    });
+};
 
 function createSaveFilter({
     getCurrentAccount,
@@ -1005,7 +1013,7 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         $(this).parent().find('.sievefilters_accounts').toggleClass('d-none');
     });
 
-    $(document).off('click', '.add_filter').on('click', '.add_filter', function() {
+    $(document).off('click', '.add_filter').on('click', '.add_filter', with_sieve_extensions(function () { return $(this).attr('account'); }, function() {
         edit_filter_modal.setTitle('Add Filter');
         $('.modal_sieve_filter_priority').val('');
         $('.modal_sieve_filter_test').val('ALLOF');
@@ -1013,8 +1021,6 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         is_editing_filter = false;
         current_editing_filter_name = '';
         current_account = $(this).attr('account');
-        current_account_element = $(this);
-        custom_action_context = false;
         edit_filter_modal.open();
 
         // Reset the form fields when opening the modal
@@ -1022,7 +1028,7 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         $(".modal_sieve_script_priority").val('');
         $(".sieve_list_conditions_modal").empty();
         $(".filter_actions_modal_table").empty();
-    });
+    }));
 
     $(document).off('click', '.add_script').on('click', '.add_script', function() {
         edit_script_modal.setTitle('Add Script');
@@ -1032,8 +1038,6 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         is_editing_script = false;
         current_editing_script_name = '';
         current_account = $(this).attr('account');
-        current_account_element = $(this);
-        custom_action_context = false;
         edit_script_modal.open();
     });
 
@@ -1111,8 +1115,6 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         is_editing_script = true;
         current_editing_script_name = $(this).attr('script_name');
         current_account = $(this).attr('imap_account');
-        current_account_element = $(this);
-        custom_action_context = false;
         $('.modal_sieve_script_name').val($(this).attr('script_name_parsed'));
         $('.modal_sieve_script_priority').val($(this).attr('priority'));
         Hm_Ajax.request(
@@ -1129,17 +1131,13 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
     /**
      * Edit filter event
      */
-    $(document).off('click', '.edit_filter').on('click', '.edit_filter', function (e) {
+    $(document).off('click', '.edit_filter').on('click', '.edit_filter', with_sieve_extensions(function () { return $(this).attr('imap_account'); }, function (e) {
         e.preventDefault();
         let obj = $(this);
         current_account = $(this).attr('account');
-        current_account_element = $(this);
-        custom_action_context = false;
         is_editing_filter = true;
         current_editing_filter_name = $(this).attr('script_name');
         current_account = $(this).attr('imap_account');
-        current_account_element = $(this);
-        custom_action_context = false;
         // $('#stop_filtering').prop('checked', false);
         $('.modal_sieve_filter_name').val($(this).attr('script_name_parsed'));
         $('.modal_sieve_filter_priority').val($(this).attr('priority'));
@@ -1185,16 +1183,15 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
                 edit_filter_modal.open();
             }
         );
-    });
+    }));
 
     /**
      * Create custom action
      */
-    $(document).off('click', '.create_custom_action').on('click', '.create_custom_action', function() {
+    $(document).off('click', '.create_custom_action').on('click', '.create_custom_action', with_sieve_extensions(function () { return $(this).attr('account'); }, function() {
 
         const account = $(this).attr('account');
         current_account = account;
-        custom_action_context = true;
 
         // Clear previous buttons from modal footer
         custom_action_modal.customButtons = [];
@@ -1215,19 +1212,18 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
         );
 
         custom_action_modal.open();
-    });
+    }));
 
     /**
      * Edit custom action
      */
-    $(document).off('click', '.edit_custom_action').on('click', '.edit_custom_action', function(e) {
+    $(document).off('click', '.edit_custom_action').on('click', '.edit_custom_action', with_sieve_extensions(function () { return $(this).attr('data-imap-account'); }, function(e) {
         e.preventDefault();
         const account = $(this).attr('data-imap-account');
         const actionId = $(this).attr('data-action-id');
         const actionName = $(this).attr('data-action-name');
 
         current_account = account;
-        custom_action_context = true;
         $('.custom_action_name_input').val(actionName);
         const $table = custom_action_modal.modal.find('.filter_actions_modal_table');
         $table.empty();
@@ -1265,7 +1261,7 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
                 custom_action_modal.open();
             }
         );
-    });
+    }));
 
     /**
      * Delete custom action
@@ -1290,19 +1286,6 @@ const registerSievePageEvents = (edit_filter_modal, edit_script_modal, custom_ac
             }
         );
     });
-
-    /**
-     * Actions Drag and Drop
-     */
-    const actionsTbody = document.querySelector(".filter_actions_modal_table");
-
-    if (actionsTbody) {
-        new Sortable(actionsTbody, {
-            handle: ".drag-handle",
-            animation: 150,
-            ghostClass: "sortable-ghost",
-        });
-    }
 };
 /**
  * Info bubbles explaining Filters (automatic) vs Custom actions (manual).
@@ -1699,8 +1682,6 @@ function createFilterFromList(launcherModal) {
     // Use the stored mailbox from the button click
     const mailboxName = current_mailbox_for_filter;
     current_account = mailboxName;
-    current_account_element = find_account_element(mailboxName);
-    custom_action_context = false;
 
     const filterDraft = {
         from: froms,
@@ -1983,11 +1964,9 @@ $(function () {
         }
     });
 
-    $(document).on("submit", "#create-filter-form", function (e) {
+    $(document).on("submit", "#create-filter-form", with_sieve_extensions(function () { return $(this).attr('account'); }, function (e) {
         e.preventDefault();
         current_account = $(this).attr("account");
-        current_account_element = find_account_element(current_account);
-        custom_action_context = false;
 
         const edit_filter_modal = createEditFilterModal(
             Hm_Filters.save_filter,
@@ -2072,7 +2051,7 @@ $(function () {
                 $input.focus();
             }
         } 
-    });
+    }));
 
     $(document).on('click', '.msg_filter_action', function (e) {
         e.preventDefault();
