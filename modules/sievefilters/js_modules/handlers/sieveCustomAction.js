@@ -29,15 +29,13 @@ function handleSieveCustomAction() {
         },
     );
 
-    $(document).off('click', '#add_custom_action_button').on('click', '#add_custom_action_button', function (e) {
+    $(document).off('click', '#add_custom_action_button').on('click', '#add_custom_action_button', with_sieve_extensions(function () { return $(this).attr('account'); }, function (e) {
         e.preventDefault();
 
         const mailbox = $(this).attr('account');
         current_mailbox_for_filter = mailbox;
         custom_action_modal._imapAccount = mailbox;
         current_account = mailbox;
-        current_account_element = find_account_element(mailbox);
-        custom_action_context = true;
 
         const singleTarget = $(this).hasClass('add_custom_action_message')
             ? 'imap_' + $(this).attr('data-msg-server-id') + '_' + $(this).attr('data-msg-uid') + '_' + $(this).attr('data-msg-folder')
@@ -82,5 +80,5 @@ function handleSieveCustomAction() {
             custom_action_modal.setContent(templateEl.innerHTML);
         }
         custom_action_modal.open();
-    });
+    }));
 }
