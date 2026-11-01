@@ -14,12 +14,11 @@ function handleSieveAutomaticAction() {
         },
     );
 
-    $('#add_automatic_action_button').on('click', function (e) {
+    $('#add_automatic_action_button').on('click', with_sieve_extensions(function () { return $(this).attr('account'); }, function (e) {
         e.preventDefault();
 
         const mailbox = $(this).attr('account');
         current_mailbox_for_filter = mailbox;
-        custom_action_context = false;
 
         const selected = [];
 
@@ -60,6 +59,6 @@ function handleSieveAutomaticAction() {
         renderChips('#filter-subject-list', subjectKeywords);
 
         handleAutomaticActionSubjectFilter();
-    });
+    }));
 
 }
