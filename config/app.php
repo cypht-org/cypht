@@ -223,11 +223,11 @@ return [
     | Shared State Bridge
     | ---------------------
     |
-    | Shared-state integrations may use a different store than permanent
-    | settings and can provide a server-managed wrapping secret and namespaced
-    | user identity when account-password authentication is external.
+    | Shared sessions let users synchronize unsaved settings across their active sessions.
     |
     */
+    'allow_shared_sessions' => env('ALLOW_SHARED_SESSIONS', true),
+    // Customization model (relevant to third-party integrations)
     'shared_state_store_type' => env('SHARED_STATE_STORE_TYPE'),
     'shared_state_secret' => env('SHARED_STATE_SECRET'),
     'shared_state_user' => env('SHARED_STATE_USER'),

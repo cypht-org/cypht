@@ -15,6 +15,7 @@ class Hm_Test_User_Config_Shared_Session extends TestCase {
         $this->site = new Hm_Mock_Config();
         $this->site->set('user_settings_dir', $this->directory);
         $this->site->set('user_config_type', 'file');
+        $this->site->user_defaults['shared_sessions_setting'] = true;
     }
 
     /** @return void */
@@ -135,6 +136,49 @@ class Hm_Test_User_Config_Shared_Session extends TestCase {
     }
 
     /** @return void */
+    public function test_user_can_opt_out_of_shared_sessions() {
+        $config = new Hm_User_Config_File($this->site);
+        $config->set('shared_sessions_setting', false);
+        $session = new Hm_PHP_Session($this->site, 'Hm_Auth_DB');
+        $session->session_key = bin2hex(random_bytes(16));
+        $session->set('username', 'alice');
+
+        $this->assertFalse($session->open_shared_state($config, 'password'));
+        $this->assertFalse($session->has_shared_state());
+    }
+
+    /** @return void */
+    public function test_site_can_disable_shared_sessions() {
+        $this->site->set('allow_shared_sessions', false);
+        $session = new Hm_PHP_Session($this->site, 'Hm_Auth_DB');
+        $session->session_key = bin2hex(random_bytes(16));
+        $session->set('username', 'alice');
+        $config = new Hm_User_Config_File($this->site);
+
+        $this->assertFalse($session->open_shared_state($config, 'password'));
+        $this->assertFalse($session->has_shared_state());
+        $this->assertTrue($config->get('shared_sessions_setting'));
+    }
+
+    /** @return void */
+    public function test_user_sessions_section_respects_site_capability() {
+        $output = new Hm_Output_user_sessions_settings([
+            'shared_sessions_allowed' => true,
+            'user_settings' => [],
+        ], []);
+        $html = $output->output_content('Hm_Format_HTML5', []);
+        $this->assertStringContainsString('User sessions', $html);
+        $this->assertStringContainsString('Synchronize settings changes between active sessions', $html);
+        $this->assertStringContainsString('name="shared_sessions" value="1"', $html);
+
+        $disabled = new Hm_Output_user_sessions_settings([
+            'shared_sessions_allowed' => false,
+            'user_settings' => [],
+        ], []);
+        $this->assertSame('', $disabled->output_content('Hm_Format_HTML5', []));
+    }
+
+    /** @return void */
     public function test_save_persists_settings_and_clears_dirty_changes() {
         list($session, $config) = $this->session_and_config('password');
         $config->set('theme_setting', 'dark');
@@ -199,6 +243,7 @@ class Hm_Test_User_Config_Shared_Session extends TestCase {
 
         $first_config = new Hm_User_Config_DB($this->site);
         $first_config->load('alice', 'password');
+        $first_config->set('shared_sessions_setting', true);
         $first->open_shared_state($first_config, 'password');
         $this->assertTrue($first_config->save('alice', 'password'));
 
@@ -212,6 +257,7 @@ class Hm_Test_User_Config_Shared_Session extends TestCase {
 
         $second_config = new Hm_User_Config_DB($this->site);
         $second_config->load('alice', 'password');
+        $second_config->set('shared_sessions_setting', true);
         $this->assertFalse($second_config->decrypt_failed);
         $second->open_shared_state($second_config, 'password');
 

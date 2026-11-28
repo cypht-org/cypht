@@ -143,10 +143,15 @@ abstract class Hm_Session {
      * Open or resume shared user configuration state.
      * @param Hm_Config $config user configuration object
      * @param string|null $password account password, or null to resume
-     * @return void
+     * @return bool true when shared state is enabled for this request
      * @throws Exception if the store or shared state cannot be opened or the session must sign in again
      */
     public function open_shared_state($config, $password = null) {
+        if (!$this->site_config->get('allow_shared_sessions', true) ||
+            !$config->get('shared_sessions_setting', true)) {
+            return false;
+        }
+
         $username = $this->site_config->get('shared_state_user', $this->get('username'));
         $store = Hm_User_Config_Shared_Session::create_store($this->site_config);
         $state = new Hm_User_Config_Shared_State($store, $username);
@@ -171,6 +176,7 @@ abstract class Hm_Session {
 
         $this->shared_state = $shared_session;
         Hm_Dispatch::set_shared_session($this);
+        return true;
     }
 
     /**

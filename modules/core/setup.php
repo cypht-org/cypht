@@ -70,6 +70,7 @@ add_handler('settings', 'reset_factory', true, 'core', 'save_user_data', 'before
 add_handler('settings', 'save_user_settings', true, 'core', 'save_user_data', 'before');
 add_handler('settings', 'reload_folder_cookie', true, 'core', 'save_user_settings', 'after');
 add_handler('settings', 'privacy_settings', true, 'core', 'date', 'after');
+add_handler('settings', 'user_sessions_settings', true, 'core', 'date', 'after');
 add_handler('settings', 'process_search_all_folders_setting', true, 'core', 'save_user_settings', 'before');
 
 add_output('settings', 'start_settings_form', true, 'core', 'version_upgrade_checker', 'after');
@@ -113,6 +114,7 @@ add_output('settings', 'all_email_since_setting', true, 'core', 'start_all_email
 add_output('settings', 'all_email_source_max_setting', true, 'core', 'all_email_since_setting', 'after');
 add_output('settings', 'end_settings_form', true, 'core', 'content_section_end', 'before');
 add_output('settings', 'privacy_settings', 'true', 'core', 'start_unread_settings', 'before');
+add_output('settings', 'user_sessions_settings', true, 'core', 'privacy_settings', 'after');
 
 /* message list page */
 setup_base_page('message_list');
@@ -320,6 +322,7 @@ return array(
         'password' => FILTER_UNSAFE_RAW,
         'hm_ajax_hook' => FILTER_UNSAFE_RAW,
         'save_settings' => FILTER_UNSAFE_RAW,
+        'shared_sessions' => FILTER_VALIDATE_BOOLEAN,
         'save_settings_permanently' => FILTER_UNSAFE_RAW,
         'save_settings_permanently_then_logout' => FILTER_UNSAFE_RAW,
         'language' => FILTER_UNSAFE_RAW,

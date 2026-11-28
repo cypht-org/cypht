@@ -779,6 +779,10 @@ function privacy_setting_callback($val, $key, $mod) {
     return $val;
 }
 
+function shared_sessions_callback($val) {
+    return (bool) $val;
+}
+
 if (!hm_exists('get_scheduled_date')) {
     function get_scheduled_date($format, $only_label = false) {
         switch ($format) {
@@ -898,7 +902,7 @@ function getSettingsSectionOutput($section, $sectionLabel, $sectionIcon, $settin
         ['type' => $type, 'label' => $label, 'description' => $description] = $setting;
 
         if ($type === 'checkbox') {
-            $input = '<input type="checkbox" id="'.$key.'" name="'.$key.'" '.($value ? 'checked' : '').' class="form-check-input me-2">';
+            $input = '<input type="checkbox" id="'.$key.'" name="'.$key.'" value="1" '.($value ? 'checked' : '').' class="form-check-input me-2">';
         } else {
             $input = '<input type="'.$type.'" id="'.$key.'" name="'.$key.'" value="'.$value.'" class="form-control">';
         }
