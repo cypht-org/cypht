@@ -38,6 +38,9 @@ class Hm_Mock_Session {
     public function save_shared_state($password) {
         return false;
     }
+    public function disable_shared_state() {
+        return false;
+    }
     public function is_active() {
         return $this->loaded;
     }

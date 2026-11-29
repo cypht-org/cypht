@@ -779,8 +779,14 @@ function privacy_setting_callback($val, $key, $mod) {
     return $val;
 }
 
-function shared_sessions_callback($val) {
-    return (bool) $val;
+function shared_sessions_callback($val, $key, $mod) {
+    $enabled = (bool) $val;
+
+    if (!$enabled) {
+        $mod->session->disable_shared_state();
+    }
+
+    return $enabled;
 }
 
 if (!hm_exists('get_scheduled_date')) {

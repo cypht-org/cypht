@@ -145,6 +145,118 @@ class Hm_Test_User_Config_Shared_Session extends TestCase {
 
         $this->assertFalse($session->open_shared_state($config, 'password'));
         $this->assertFalse($session->has_shared_state());
+        $this->assertIsArray($session->get('shared_state_credentials'));
+    }
+
+    /** @return void */
+    public function test_disabling_shared_sessions_discards_shared_state() {
+        list($first, $first_config) = $this->session_and_config('password');
+        list($second, $second_config) = $this->session_and_config('password');
+        $first_config->set('theme_setting', 'dark');
+        $first->flush_shared_state();
+
+        $store = Hm_User_Config_Shared_Session::create_store($this->site);
+        $this->assertNotNull($store->read('alice'));
+        $this->assertTrue($first->disable_shared_state());
+        $this->assertNotNull($store->read('alice'));
+        $this->assertFalse($first->has_shared_state());
+        $this->assertIsArray($first->get('shared_state_credentials'));
+
+        $second_config->set('language_setting', 'fr');
+        $second->flush_shared_state();
+
+        $next = new Hm_PHP_Session($this->site, 'Hm_Auth_DB');
+        $next->session_key = $second->session_key;
+        $next->set('username', 'alice');
+        $next->set('shared_state_credentials', $second->get('shared_state_credentials'));
+        $next_config = new Hm_User_Config_File($this->site);
+        $next_config->reload($second_config->dump(), 'alice');
+
+        $this->assertFalse($next->open_shared_state($next_config));
+        $this->assertFalse($next_config->get('shared_sessions_setting'));
+        $this->assertSame('dark', $next_config->get('theme_setting'));
+        $this->assertSame('fr', $next_config->get('language_setting'));
+        $this->assertIsArray($next->get('shared_state_credentials'));
+        $this->assertNull($store->read('alice'));
+    }
+
+    /** @return void */
+    public function test_reenabling_shared_sessions_recreates_deleted_state() {
+        list($session, $config) = $this->session_and_config('password');
+        $credentials = $session->get('shared_state_credentials');
+        $this->assertArrayHasKey('wrapped', $credentials);
+        $config->set('theme_setting', 'dark');
+        $this->assertTrue($session->disable_shared_state());
+
+        $store = Hm_User_Config_Shared_Session::create_store($this->site);
+        $this->assertNull($store->read('alice'));
+
+        $config->set('shared_sessions_setting', true);
+        $this->assertTrue($session->open_shared_state($config));
+        $this->assertTrue($session->has_shared_state());
+        $this->assertSame('dark', $config->get('theme_setting'));
+        $this->assertNotNull($store->read('alice'));
+    }
+
+    /** @return void */
+    public function test_concurrent_sessions_rejoin_without_losing_local_changes() {
+        list($first, $first_config) = $this->session_and_config('password');
+        list($second, $second_config) = $this->session_and_config('password');
+        $second_credentials = $second->get('shared_state_credentials');
+
+        $first->disable_shared_state();
+        $second_config->reload($first_config->dump(), 'alice');
+        $second->disable_shared_state();
+
+        $store = Hm_User_Config_Shared_Session::create_store($this->site);
+        $this->assertNull($store->read('alice'));
+
+        $first_config->set('theme_setting', 'dark');
+        $first_config->set('shared_sessions_setting', true);
+        $this->assertTrue($first->open_shared_state($first_config));
+
+        $second_config->set('language_setting', 'fr');
+        $second_config->set('shared_sessions_setting', true);
+        $this->assertTrue($second->open_shared_state($second_config));
+
+        $next = new Hm_PHP_Session($this->site, 'Hm_Auth_DB');
+        $next->session_key = $first->session_key;
+        $next->set('username', 'alice');
+        $next->set('shared_state_credentials', $first->get('shared_state_credentials'));
+        $next->set('shared_state_baseline', $first->get('shared_state_baseline'));
+        $next_config = new Hm_User_Config_File($this->site);
+        $next_config->reload($first_config->dump(), 'alice');
+
+        $this->assertTrue($next->open_shared_state($next_config));
+        $this->assertSame('dark', $next_config->get('theme_setting'));
+        $this->assertSame('fr', $next_config->get('language_setting'));
+        $this->assertTrue($next_config->get('shared_sessions_setting'));
+        $this->assertIsArray($second_credentials);
+    }
+
+    /** @return void */
+    public function test_detached_session_observes_reactivation() {
+        list($first, $first_config) = $this->session_and_config('password');
+        list($second, $second_config) = $this->session_and_config('password');
+
+        $first->disable_shared_state();
+        $second->disable_shared_state();
+        $this->assertFalse($first_config->get('shared_sessions_setting'));
+        $this->assertFalse($second_config->get('shared_sessions_setting'));
+
+        $first_config->set('shared_sessions_setting', true);
+        $this->assertTrue($first->open_shared_state($first_config));
+
+        $refreshed = new Hm_PHP_Session($this->site, 'Hm_Auth_DB');
+        $refreshed->session_key = $second->session_key;
+        $refreshed->set('username', 'alice');
+        $refreshed->set('shared_state_credentials', $second->get('shared_state_credentials'));
+        $refreshed->set('shared_state_baseline', $second->get('shared_state_baseline'));
+        $refreshed_config = new Hm_User_Config_File($this->site);
+        $refreshed_config->reload($second_config->dump(), 'alice');
+
+        $this->assertTrue($refreshed->open_shared_state($refreshed_config));
+        $this->assertTrue($refreshed_config->get('shared_sessions_setting'));
     }
 
     /** @return void */

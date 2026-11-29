@@ -10,6 +10,8 @@ class Hm_User_Config_Shared_State {
     private $username;
     private $key;
     private $generation;
+    private $salt;
+    private $wrapped;
     private $baseline;
     private $session_key;
     private $session_timeout = 0;
@@ -185,16 +187,20 @@ class Hm_User_Config_Shared_State {
     public function open($password, array $permanent, $session_id = null, $session_timeout = 0) {
         $session_key = self::session_key($session_id);
         $session_expiry = $session_key === null ? null : self::session_expiry($session_timeout);
+
         for ($attempt = 0; $attempt < 20; $attempt++) {
             $stored = $this->store->read($this->username);
             $record = $stored ? self::decode_record($stored['payload']) : null;
             if ($record) {
                 $key = self::unwrap_key($record, $password);
+
                 if ($key) {
                     $data = self::decode_data($record, $key);
                     if ($session_key === null) {
                         $this->key = $key;
                         $this->generation = $record['generation'];
+                        $this->salt = $record['salt'];
+                        $this->wrapped = $record['wrapped'];
                         $this->baseline = $data;
                         return $data;
                     }
@@ -211,6 +217,8 @@ class Hm_User_Config_Shared_State {
                         )) {
                             $this->key = $key;
                             $this->generation = $record['generation'];
+                            $this->salt = $record['salt'];
+                            $this->wrapped = $record['wrapped'];
                             $this->baseline = $data;
                             $this->session_key = $session_key;
                             $this->session_timeout = $session_timeout;
@@ -232,6 +240,8 @@ class Hm_User_Config_Shared_State {
             if ($this->store->compare_and_swap($this->username, $stored['revision'] ?? null, self::encode_record($record))) {
                 $this->key = $key;
                 $this->generation = $record['generation'];
+                $this->salt = $record['salt'];
+                $this->wrapped = $record['wrapped'];
                 $this->baseline = $data;
                 $this->session_key = $session_key;
                 $this->session_timeout = $session_key === null ? 0 : $session_timeout;
@@ -250,7 +260,12 @@ class Hm_User_Config_Shared_State {
         if (!is_string($this->key) || !is_string($this->generation)) {
             throw new LogicException('Shared state has not been opened');
         }
-        return ['key' => base64_encode($this->key), 'generation' => $this->generation];
+        return [
+            'key' => base64_encode($this->key),
+            'generation' => $this->generation,
+            'salt' => $this->salt,
+            'wrapped' => $this->wrapped,
+        ];
     }
 
     /**
@@ -274,18 +289,47 @@ class Hm_User_Config_Shared_State {
      * @return array settings and dirty descriptions
      * @throws Exception if credentials, session lease, or stored state are invalid or belong to another generation
      */
-    public function resume(array $credentials, $session_id = null, $session_timeout = 0) {
+    public function resume(array $credentials, $session_id = null, $session_timeout = 0, array $local = []) {
         $key = base64_decode($credentials['key'] ?? '', true);
         $generation = $credentials['generation'] ?? null;
+
         if (!is_string($key) || strlen($key) !== 32 || !is_string($generation)) {
             throw new RuntimeException('Invalid shared-state session credentials');
         }
+
         $session_key = self::session_key($session_id);
         $session_expiry = $session_key === null ? null : self::session_expiry($session_timeout);
+
         for ($attempt = 0; $attempt < 20; $attempt++) {
             $stored = $this->store->read($this->username);
             if ($stored === null) {
-                throw new Hm_Shared_State_Reauthentication_Required('The shared state expired; sign in again');
+                $salt = $credentials['salt'] ?? null;
+                $wrapped = $credentials['wrapped'] ?? null;
+                if (!is_string($salt) || !is_string($wrapped)) {
+                    throw new Hm_Shared_State_Reauthentication_Required('The shared state expired; sign in again');
+                }
+                $record = [
+                    'generation' => $generation,
+                    'salt' => $salt,
+                    'wrapped' => $wrapped,
+                    'data' => self::encode_data($local, $key),
+                    'sessions' => $session_key === null ? [] : [$session_key => $session_expiry],
+                ];
+                if ($this->store->compare_and_swap(
+                    $this->username,
+                    null,
+                    self::encode_record($record)
+                )) {
+                    $this->key = $key;
+                    $this->generation = $generation;
+                    $this->salt = $salt;
+                    $this->wrapped = $wrapped;
+                    $this->baseline = $local;
+                    $this->session_key = $session_key;
+                    $this->session_timeout = $session_key === null ? 0 : $session_timeout;
+                    return $local;
+                }
+                continue;
             }
             $record = self::decode_record($stored['payload']);
             if (!hash_equals($record['generation'], $generation)) {
@@ -325,6 +369,8 @@ class Hm_User_Config_Shared_State {
 
             $this->key = $key;
             $this->generation = $generation;
+            $this->salt = $record['salt'];
+            $this->wrapped = $record['wrapped'];
             $this->baseline = $data;
             $this->session_key = $session_key;
             $this->session_timeout = $session_key === null ? 0 : $session_timeout;
@@ -332,6 +378,112 @@ class Hm_User_Config_Shared_State {
             return $data;
         }
         throw new RuntimeException('Shared-state session update conflicted repeatedly');
+    }
+
+    /**
+     * Rejoin a shared state, merging local changes made while detached.
+     * @param array $credentials shared-state key and generation credentials
+     * @param array $baseline last shared snapshot known to the session
+     * @param array $local current session settings
+     * @param string|null $session_id active session identifier
+     * @param int $session_timeout idle timeout in seconds
+     * @return array merged settings and dirty descriptions
+     * @throws Exception if credentials or shared state are invalid
+     */
+    public function join(
+        array $credentials,
+        array $baseline,
+        array $local,
+        $session_id = null,
+        $session_timeout = 0
+    ) {
+        $key = base64_decode($credentials['key'] ?? '', true);
+        $generation = $credentials['generation'] ?? null;
+
+        if (!is_string($key) || strlen($key) !== 32 || !is_string($generation)) {
+            throw new RuntimeException('Invalid shared-state session credentials');
+        }
+
+        $session_key = self::session_key($session_id);
+        $session_expiry = $session_key === null ? null : self::session_expiry($session_timeout);
+
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $stored = $this->store->read($this->username);
+            if ($stored === null) {
+                $salt = $credentials['salt'] ?? null;
+                $wrapped = $credentials['wrapped'] ?? null;
+                if (!is_string($salt) || !is_string($wrapped)) {
+                    throw new Hm_Shared_State_Reauthentication_Required('The shared state expired; sign in again');
+                }
+
+                $record = [
+                    'generation' => $generation,
+                    'salt' => $salt,
+                    'wrapped' => $wrapped,
+                    'data' => self::encode_data($local, $key),
+                    'sessions' => $session_key === null ? [] : [$session_key => $session_expiry],
+                ];
+                if (!$this->store->compare_and_swap(
+                    $this->username,
+                    null,
+                    self::encode_record($record)
+                )) {
+                    continue;
+                }
+                $merged = $local;
+                $salt = $credentials['salt'];
+                $wrapped = $credentials['wrapped'];
+            } else {
+                $record = self::decode_record($stored['payload']);
+
+                if (!hash_equals($record['generation'], $generation)) {
+                    throw new Hm_Shared_State_Reauthentication_Required(
+                        'The shared state was replaced; sign in again'
+                    );
+                }
+
+                $latest = self::decode_data($record, $key);
+                $merged = [
+                    'config' => self::merge(
+                        $baseline['config'] ?? [],
+                        $local['config'],
+                        $latest['config']
+                    ),
+                    'changed_settings' => self::merge_changes(
+                        $baseline['changed_settings'] ?? [],
+                        $local['changed_settings'],
+                        $latest['changed_settings']
+                    ),
+                ];
+                $record['data'] = self::encode_data($merged, $key);
+                $sessions = self::active_sessions($record['sessions']);
+
+                if ($session_key !== null) {
+                    $sessions[$session_key] = $session_expiry;
+                }
+
+                $record['sessions'] = $sessions;
+                if (!$this->store->compare_and_swap(
+                    $this->username,
+                    $stored['revision'],
+                    self::encode_record($record)
+                )) {
+                    continue;
+                }
+                $salt = $record['salt'];
+                $wrapped = $record['wrapped'];
+            }
+            $this->key = $key;
+            $this->generation = $generation;
+            $this->salt = $salt;
+            $this->wrapped = $wrapped;
+            $this->baseline = $merged;
+            $this->session_key = $session_key;
+            $this->session_timeout = $session_key === null ? 0 : $session_timeout;
+
+            return $merged;
+        }
+        throw new RuntimeException('Shared-state join conflicted repeatedly');
     }
 
     /**
@@ -369,6 +521,55 @@ class Hm_User_Config_Shared_State {
             }
         }
         throw new RuntimeException('Shared-state session release conflicted repeatedly');
+    }
+
+    /**
+     * Disable synchronization, retaining shared data until active sessions detach.
+     * @param array $data local settings and dirty descriptions
+     * @return array merged data
+     * @throws Exception if the shared state cannot be updated
+     */
+    public function disable(array $data) {
+        for ($attempt = 0; $attempt < 20; $attempt++) {
+            $stored = $this->store->read($this->username);
+            if ($stored === null) {
+                return $data;
+            }
+            $record = self::decode_record($stored['payload']);
+            if (!hash_equals($record['generation'], $this->generation)) {
+                return $data;
+            }
+            $latest = self::decode_data($record, $this->key);
+            $merged = [
+                'config' => self::merge($this->baseline['config'], $data['config'], $latest['config']),
+                'changed_settings' => self::merge_changes(
+                    $this->baseline['changed_settings'],
+                    $data['changed_settings'],
+                    $latest['changed_settings']
+                ),
+            ];
+            $merged['config']['shared_sessions_setting'] = false;
+            $sessions = self::active_sessions($record['sessions']);
+            unset($sessions[$this->session_key]);
+            if (!$sessions) {
+                if ($this->store->delete_if_revision($this->username, $stored['revision'])) {
+                    $this->baseline = $merged;
+                    return $merged;
+                }
+                continue;
+            }
+            $record['data'] = self::encode_data($merged, $this->key);
+            $record['sessions'] = $sessions;
+            if ($this->store->compare_and_swap(
+                $this->username,
+                $stored['revision'],
+                self::encode_record($record)
+            )) {
+                $this->baseline = $merged;
+                return $merged;
+            }
+        }
+        throw new RuntimeException('Shared-state disable conflicted repeatedly');
     }
 
     /**

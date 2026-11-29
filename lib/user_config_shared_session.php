@@ -15,7 +15,7 @@ class Hm_User_Config_Shared_Session {
      * @param Hm_Session $session authenticated session
      * @param Hm_Config $config user configuration
      * @param string $username authenticated account name
-     * @return void
+     * @return bool true when shared sessions remain enabled
      */
     public function __construct(Hm_User_Config_Shared_State $state, $session, $config, $username) {
         $this->state = $state;
@@ -67,18 +67,29 @@ class Hm_User_Config_Shared_Session {
     /**
      * Open or initialize shared user state using the account password.
      * @param string $password account password
-     * @return void
+     * @return bool true when shared sessions remain enabled
      * @throws Exception if permanent settings cannot be decrypted or shared state cannot be opened
      */
     public function login($password) {
         if ($this->config->decrypt_failed) {
             throw new RuntimeException('Permanent settings could not be decrypted');
         }
+
         list($session_id, $timeout) = $this->session_lease();
         $data = $this->state->open($password, $this->config->dump(), $session_id, $timeout);
+
+        $this->session->set('shared_state_baseline', $data);
         $this->session->set('shared_state_credentials', $this->state->credentials());
         $this->apply($data);
+
+        if (!$this->config->get('shared_sessions_setting', true)) {
+            $this->state->release_session($session_id);
+            return false;
+        }
+
         $this->config->attach_shared_session($this);
+
+        return true;
     }
 
     /**
@@ -91,9 +102,31 @@ class Hm_User_Config_Shared_Session {
         if (!is_array($credentials)) {
             throw new Hm_Shared_State_Reauthentication_Required('Sign in again to enable shared settings');
         }
+
         list($session_id, $timeout) = $this->session_lease();
-        $this->apply($this->state->resume($credentials, $session_id, $timeout));
+        $baseline = $this->session->get('shared_state_baseline', [
+            'config' => $this->config->dump(),
+            'changed_settings' => [],
+        ]);
+        $data = $this->state->join(
+            $credentials,
+            $baseline,
+            $this->snapshot(),
+            $session_id,
+            $timeout
+        );
+
+        $this->session->set('shared_state_baseline', $data);
+        $this->apply($data);
+
+        if (!$this->config->get('shared_sessions_setting', true)) {
+            $this->state->release_session($session_id);
+            return false;
+        }
+
         $this->config->attach_shared_session($this);
+
+        return true;
     }
 
     /**
@@ -184,6 +217,18 @@ class Hm_User_Config_Shared_Session {
      */
     public function release() {
         $this->state->release_session($this->session->session_key);
+    }
+
+    /**
+     * Mark synchronization disabled and retain state for active sessions.
+     * @return void
+     * @throws Exception if the shared state cannot be updated
+     */
+    public function disable() {
+        $data = $this->state->disable($this->snapshot());
+
+        $this->session->set('shared_state_baseline', $data);
+        $this->apply($data);
     }
 
     /**

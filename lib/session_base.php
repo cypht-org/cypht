@@ -147,8 +147,7 @@ abstract class Hm_Session {
      * @throws Exception if the store or shared state cannot be opened or the session must sign in again
      */
     public function open_shared_state($config, $password = null) {
-        if (!$this->site_config->get('allow_shared_sessions', true) ||
-            !$config->get('shared_sessions_setting', true)) {
+        if (!$this->site_config->get('allow_shared_sessions', true)) {
             return false;
         }
 
@@ -167,15 +166,20 @@ abstract class Hm_Session {
             is_string($this->site_config->get('shared_state_secret')) &&
             $this->site_config->get('shared_state_secret') !== '' &&
             !is_array($credentials)) {
-            $shared_session->login($this->site_config->get('shared_state_secret'));
+            $enabled = $shared_session->login($this->site_config->get('shared_state_secret'));
         } elseif ($password === null) {
-            $shared_session->resume();
+            $enabled = $shared_session->resume();
         } else {
-            $shared_session->login($password);
+            $enabled = $shared_session->login($password);
+        }
+
+        if (!$enabled) {
+            return false;
         }
 
         $this->shared_state = $shared_session;
         Hm_Dispatch::set_shared_session($this);
+
         return true;
     }
 
@@ -259,6 +263,23 @@ abstract class Hm_Session {
             $this->shared_state->detach();
             $this->shared_state = null;
         }
+    }
+
+    /**
+     * Disable synchronization and detach this session.
+     * @return bool whether an active shared state was discarded
+     * @throws Throwable if shared state cannot be deleted
+     */
+    public function disable_shared_state() {
+        if (!$this->shared_state) {
+            return false;
+        }
+
+        $this->shared_state->disable();
+        $this->shared_state->detach();
+        $this->shared_state = null;
+
+        return true;
     }
 
     /**
