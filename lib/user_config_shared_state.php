@@ -289,7 +289,7 @@ class Hm_User_Config_Shared_State {
      * @return array settings and dirty descriptions
      * @throws Exception if credentials, session lease, or stored state are invalid or belong to another generation
      */
-    public function resume(array $credentials, $session_id = null, $session_timeout = 0, array $local = []) {
+    public function resume(array $credentials, $session_id = null, $session_timeout = 0) {
         $key = base64_decode($credentials['key'] ?? '', true);
         $generation = $credentials['generation'] ?? null;
 
@@ -303,34 +303,9 @@ class Hm_User_Config_Shared_State {
         for ($attempt = 0; $attempt < 20; $attempt++) {
             $stored = $this->store->read($this->username);
             if ($stored === null) {
-                $salt = $credentials['salt'] ?? null;
-                $wrapped = $credentials['wrapped'] ?? null;
-                if (!is_string($salt) || !is_string($wrapped)) {
-                    throw new Hm_Shared_State_Reauthentication_Required('The shared state expired; sign in again');
-                }
-                $record = [
-                    'generation' => $generation,
-                    'salt' => $salt,
-                    'wrapped' => $wrapped,
-                    'data' => self::encode_data($local, $key),
-                    'sessions' => $session_key === null ? [] : [$session_key => $session_expiry],
-                ];
-                if ($this->store->compare_and_swap(
-                    $this->username,
-                    null,
-                    self::encode_record($record)
-                )) {
-                    $this->key = $key;
-                    $this->generation = $generation;
-                    $this->salt = $salt;
-                    $this->wrapped = $wrapped;
-                    $this->baseline = $local;
-                    $this->session_key = $session_key;
-                    $this->session_timeout = $session_key === null ? 0 : $session_timeout;
-                    return $local;
-                }
-                continue;
+                throw new Hm_Shared_State_Reauthentication_Required('The shared state expired; sign in again');
             }
+
             $record = self::decode_record($stored['payload']);
             if (!hash_equals($record['generation'], $generation)) {
                 throw new Hm_Shared_State_Reauthentication_Required('The shared state was replaced; sign in again');
