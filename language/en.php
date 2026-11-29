@@ -812,4 +812,7 @@ return array(
     'You must select a mail account first' => false,
     'Could not add server' => false,
     'Additional servers cannot be added in single server mode' => false,
+    'User sessions' => false,
+    'Synchronize settings changes between active sessions' => false,
+    'Propagate settings changes to this account\'s other active sessions on their next request.' => false,
 );
