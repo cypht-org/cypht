@@ -90,8 +90,7 @@ class Hm_Test_Sieve_Client {
         return true;
     }
 
-    public function renameScript($name, $prefix) {
-        $new_name = $prefix.$name;
+    public function renameScript($name, $new_name) {
         self::$scripts[$new_name] = self::$scripts[$name] ?? '';
         unset(self::$scripts[$name]);
         self::$renamed[] = array($name, $new_name);
