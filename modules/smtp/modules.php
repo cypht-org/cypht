@@ -1836,11 +1836,7 @@ function smtp_server_dropdown($data, $output_mod, $recip, $selected_id=false) {
 if (!hm_exists('smtp_refresh_oauth2_token')) {
 function smtp_refresh_oauth2_token($server, $config) {
     if (array_key_exists('expiration', $server) && (int) $server['expiration'] <= time()) {
-        $oauth2_data = get_oauth2_data($config);
-        $details = array();
-        if ($server['server'] == 'smtp.gmail.com') {
-            $details = $oauth2_data['gmail'];
-        }
+        $details = getOauth2ServerDetails($server, $config);
         if (!empty($details)) {
             $oauth2 = new Hm_Oauth2($details['client_id'], $details['client_secret'], $details['client_uri']);
             $result = $oauth2->refresh_token($details['refresh_uri'], $server['refresh_token']);
