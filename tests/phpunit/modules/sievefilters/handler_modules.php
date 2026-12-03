@@ -758,19 +758,34 @@ class Hm_Test_Sievefilters_Handler_Modules extends TestCase {
     }
 
     /**
-     * An unchecked box is absent from the POST entirely, which has to be read
-     * as "off" rather than "unchanged".
+     * The settings form submits 0 for a box that was just unchecked.
      *
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_process_enable_sieve_filter_setting_saves_unchecked_box_as_false() {
+    public function test_process_enable_sieve_filter_setting_saves_unchecked_box() {
+        $test = new Sieve_Handler_Test('process_enable_sieve_filter_setting', 'sievefilters');
+        $test->post = array('save_settings' => 1, 'enable_sieve_filter' => 0);
+
+        $res = $test->run();
+
+        $this->assertEquals(0, $res->handler_response['new_user_settings']['enable_sieve_filter_setting']);
+    }
+
+    /**
+     * The settings form only submits changed fields, so an absent box has to be
+     * read as "unchanged" rather than "off".
+     *
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_process_enable_sieve_filter_setting_ignores_absent_box() {
         $test = new Sieve_Handler_Test('process_enable_sieve_filter_setting', 'sievefilters');
         $test->post = array('save_settings' => 1);
 
         $res = $test->run();
 
-        $this->assertFalse($res->handler_response['new_user_settings']['enable_sieve_filter_setting']);
+        $this->assertArrayNotHasKey('enable_sieve_filter_setting', $res->handler_response['new_user_settings']);
     }
 
     /**
