@@ -35,7 +35,7 @@ class Hm_Test_Sievefilters_Output_Modules extends TestCase {
         Hm_Test_Sieve_Output_Client::$scripts = array(
             'urgent_mail-10-cyphtfilter' => '# filter',
             'manual_script-20-cypht' => '# script',
-            'unrelated-30-other' => '# ignored',
+            'unrelated-30-other' => '# created outside Cypht',
         );
 
         $test = new Sieve_Output_Test('account_sieve_filters', 'sievefilters');
@@ -58,7 +58,8 @@ class Hm_Test_Sievefilters_Output_Modules extends TestCase {
         $this->assertStringContainsString('edit_filter', $html);
         $this->assertStringContainsString('script_name="manual_script-20-cypht"', $html);
         $this->assertStringContainsString('edit_script', $html);
-        $this->assertStringNotContainsString('unrelated-30-other', $html);
+        $this->assertStringContainsString('script_name="unrelated-30-other"', $html);
+        $this->assertStringContainsString('3 filters', $html);
         $this->assertStringContainsString('data-tab="filters"', $html);
     }
 
