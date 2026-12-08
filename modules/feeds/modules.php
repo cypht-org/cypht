@@ -280,7 +280,7 @@ class Hm_Handler_feed_list_content extends Hm_Handler_Module {
         elseif (isset($this->request->get[$this->config->get('page_param_name')]) && $this->request->get[$this->config->get('page_param_name')] == 'search') {
             $this->out('feed_list_parent', 'search');
         }
-        $this->out('feed_server_ids', $form['feed_server_ids']);
+        $this->out('feed_server_ids', $form['feed_server_ids'] ?? implode(',', $ids));
     }
 }
 
