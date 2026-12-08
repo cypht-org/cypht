@@ -331,10 +331,8 @@ class Hm_Test_PHP_Session extends TestCase {
         $session->set('long_session_lifetime', 3600);
         $reflection = new ReflectionClass($session);
         $method = $reflection->getMethod('restore_long_session');
-        $method->setAccessible(true);
         $method->invoke($session, $request);
         $prop = $reflection->getProperty('lifetime');
-        $prop->setAccessible(true);
         $this->assertEquals(3600, $prop->getValue($session));
         $session->destroy($request);
     }
@@ -351,10 +349,8 @@ class Hm_Test_PHP_Session extends TestCase {
         $session->set('long_session_enabled', false);
         $reflection = new ReflectionClass($session);
         $method = $reflection->getMethod('restore_long_session');
-        $method->setAccessible(true);
         $method->invoke($session, $request);
         $prop = $reflection->getProperty('lifetime');
-        $prop->setAccessible(true);
         $this->assertEquals(0, $prop->getValue($session));
         $session->destroy($request);
     }
