@@ -36,8 +36,7 @@ class Hm_Tags {
     }
 
     public static function addMessage($tagId, $serverId, $folder, $messageId) {
-        $tag = self::get($tagId);
-        if (!is_array($tag)) {
+        if (self::get($tagId) === false) {
             return false;
         }
         $folders = self::getFolders($tagId, $serverId);
@@ -52,9 +51,6 @@ class Hm_Tags {
             $folders[$folder][] = $messageId;
         }
         $tag = self::get($tagId);
-        if (!is_array($tag)) {
-            return false;
-        }
         $tag['server'][$serverId][$folder] = $folders[$folder];
         return self::edit($tagId, $tag);
     }
@@ -83,9 +79,6 @@ class Hm_Tags {
 
     public static function registerFolder($tag_id, $serverId, $folder) {
         $tag = self::get($tag_id);
-        if (!is_array($tag)) {
-            return false;
-        }
         if (! isset($tag['server'][$serverId][$folder])) {
             $tag['server'][$serverId][$folder] = [];
         }
