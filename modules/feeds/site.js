@@ -314,22 +314,10 @@ function feedServersPageHandler() {
     if (dsp == 'block' || dsp == 'none') {
         $('.feed_section').css('display', dsp);
     }
-    if (feed_just_added() && document.cookie.indexOf('hm_reload_folders=1') === -1) {
+    if ($('#feed_just_added').val() === '1' && document.cookie.indexOf('hm_reload_folders=1') === -1) {
         Hm_Folders.reload_folders(true, '.feeds_folders');
+    } else if ($('#feed_just_added').length) {
+        Hm_Folders.expand_after_update = '.feeds_folders';
     }
-}
-
-function feed_just_added() {
-    var i;
-    if (!window.hm_msgs) {
-        return false;
-    }
-    for (i = 0; i < hm_msgs.length; i++) {
-        if (hm_msgs[i].text === 'Successfully connected to feed' ||
-                hm_msgs[i].text === 'Discovered a feed at that address') {
-            return true;
-        }
-    }
-    return false;
 }
 

@@ -2147,6 +2147,9 @@ class Hm_Handler_imap_message_content extends Hm_Handler_Module {
 
             $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
             $details = Hm_IMAP_List::dump($form['imap_server_id']);
+            if (!is_array($details)) {
+                return;
+            }
             $mailbox_name = $details['name'];
             if ($mailbox && $mailbox->authed()) {
                 if ($this->user_config->get('unread_on_open_setting', false)) {

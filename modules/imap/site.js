@@ -585,7 +585,10 @@ function preFetchMessageContent(msgPart, uid, path) {
     if (Hm_Utils.get_from_local_storage(getMessageStorageKey(uid, path))) {
         return;
     }
-    const detail = Hm_Utils.parse_folder_path(path, 'imap');
+    const detail = Hm_Utils.parse_folder_path(path);
+    if (!detail || detail.type !== 'imap') {
+        return;
+    }
     Hm_Ajax.request([
         {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_content'},
         {'name': 'imap_msg_uid', 'value': uid},

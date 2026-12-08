@@ -355,6 +355,22 @@ class Hm_Handler_feed_item_content extends Hm_Handler_Module {
 }
 
 /**
+ * Carry a feed-added flag from the save request onto the next servers page.
+ * @subpackage feeds/handler
+ */
+class Hm_Handler_feed_just_added extends Hm_Handler_Module {
+    /**
+     * Publish the flag for this page, then clear it so it is used once.
+     */
+    public function process() {
+        if ($this->session->get('feed_just_added')) {
+            $this->out('feed_just_added', 1);
+            $this->session->del('feed_just_added');
+        }
+    }
+}
+
+/**
  * @subpackage feeds/handler
  */
 class Hm_Handler_process_add_feed extends Hm_Handler_Module {
@@ -410,6 +426,7 @@ class Hm_Handler_process_add_feed extends Hm_Handler_Module {
             }
             if ($found) {
                 $this->out('reload_folders', true);
+                $this->session->set('feed_just_added', 1);
                 Hm_Feed_List::add(array(
                     'name' => $form['new_feed_name'],
                     'server' => $href,
@@ -628,6 +645,22 @@ class Hm_Output_add_feed_dialog extends Hm_Output_Module {
     }
 }
 
+
+/**
+ * Hidden field the servers page script reads after a feed is added.
+ * @subpackage feeds/output
+ */
+class Hm_Output_feed_just_added extends Hm_Output_Module {
+    /**
+     * @return string
+     */
+    protected function output() {
+        if (!$this->get('feed_just_added')) {
+            return '';
+        }
+        return '<input type="hidden" id="feed_just_added" value="1" />';
+    }
+}
 
 /**
  * @subpackage feeds/output
