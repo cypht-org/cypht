@@ -46,7 +46,7 @@ Nux_Quick_Services::add('outlook', array(
     'tls' => true,
     'port' => 993,
     'name' => 'Outlook.com',
-    'scope' => 'wl.imap',
+    'scope' => 'https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send offline_access',
     'smtp' => array(
         'server' => 'smtp.office365.com',
         'port' => 587,
