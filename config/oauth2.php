@@ -15,7 +15,9 @@ return [
     | to request unique access tokens for each account during the OAuth2 flow.
     | Each token corresponds to a specific user's permissions and account data.
     |
-    | Outlook.com https://account.live.com/developers/applications/
+    | Outlook.com: https://entra.microsoft.com/ (App registrations). Personal
+    | Microsoft accounts don't allow a query string in the redirect URI, so
+    | register and use the bare site URL (e.g. http://localhost/).
     | Gmail: https://console.developers.google.com/project
     |
     */
@@ -34,10 +36,10 @@ return [
     'outlook' => [
         'client_id'      => env('OUTLOOK_CLIENT_ID', ''),
         'client_secret'  => env('OUTLOOK_CLIENT_SECRET', ''),
-        'client_uri'     => env('OUTLOOK_CLIENT_URI', 'http://localhost/?page=home'),
-        'auth_uri'       => env('OUTLOOK_AUTH_URI', 'https://login.live.com/oauth20_authorize.srf'),
-        'token_uri'      => env('OUTLOOK_TOKEN_URI', 'https://login.live.com/oauth20_token.srf'),
-        'refresh_uri'    => env('OUTLOOK_REFRESH_URI', 'https://login.live.com/oauth20_token.srf')
+        'client_uri'     => env('OUTLOOK_CLIENT_URI', 'http://localhost/'),
+        'auth_uri'       => env('OUTLOOK_AUTH_URI', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize'),
+        'token_uri'      => env('OUTLOOK_TOKEN_URI', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token'),
+        'refresh_uri'    => env('OUTLOOK_REFRESH_URI', 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token')
     ],
 
     //[office365]
