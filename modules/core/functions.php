@@ -522,7 +522,10 @@ function save_user_settings($handler, $form, $logout) {
     }
     if ($user && $path && $pass) {
         try {
-            $handler->user_config->save($user, $pass);
+            if (!$handler->session->save_shared_state($pass)) {
+                $handler->user_config->save($user, $pass);
+            }
+            
             $handler->session->set('changed_settings', array());
             if ($logout) {
                 $handler->session->destroy($handler->request);
@@ -810,6 +813,16 @@ function privacy_setting_callback($val, $key, $mod) {
     return $val;
 }
 
+function shared_sessions_callback($val, $key, $mod) {
+    $enabled = (bool) $val;
+
+    if (!$enabled) {
+        $mod->session->disable_shared_state();
+    }
+
+    return $enabled;
+}
+
 if (!hm_exists('get_scheduled_date')) {
     function get_scheduled_date($format, $only_label = false) {
         switch ($format) {
@@ -929,7 +942,7 @@ function getSettingsSectionOutput($section, $sectionLabel, $sectionIcon, $settin
         ['type' => $type, 'label' => $label, 'description' => $description] = $setting;
 
         if ($type === 'checkbox') {
-            $input = '<input type="checkbox" id="'.$key.'" name="'.$key.'" '.($value ? 'checked' : '').' class="form-check-input me-2">';
+            $input = '<input type="checkbox" id="'.$key.'" name="'.$key.'" value="1" '.($value ? 'checked' : '').' class="form-check-input me-2">';
         } else {
             $input = '<input type="'.$type.'" id="'.$key.'" name="'.$key.'" value="'.$value.'" class="form-control">';
         }

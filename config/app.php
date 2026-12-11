@@ -219,6 +219,20 @@ return [
     'user_config_type' => env('USER_CONFIG_TYPE', 'file'),
 
     /*
+    | ---------------------
+    | Shared State Bridge
+    | ---------------------
+    |
+    | Shared sessions let users synchronize unsaved settings across their active sessions.
+    |
+    */
+    'allow_shared_sessions' => env('ALLOW_SHARED_SESSIONS', true),
+    // Customization model (relevant to third-party integrations)
+    'shared_state_store_type' => env('SHARED_STATE_STORE_TYPE'),
+    'shared_state_secret' => env('SHARED_STATE_SECRET'),
+    'shared_state_user' => env('SHARED_STATE_USER'),
+
+    /*
     | -----------------
     | Settings Location
     | -----------------

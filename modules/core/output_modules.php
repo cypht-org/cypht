@@ -2613,6 +2613,30 @@ class Hm_Output_privacy_settings extends Hm_Output_Module {
     }
 }
 
+class Hm_Output_user_sessions_settings extends Hm_Output_Module {
+    static $settings = [
+        'shared_sessions' => [
+            'type' => 'checkbox',
+            'label' => 'Synchronize settings changes between active sessions',
+            'description' => 'Propagate settings changes to this account\'s other active sessions on their next request.',
+        ],
+    ];
+
+    protected function output() {
+        if (!$this->get('shared_sessions_allowed', true)) {
+            return '';
+        }
+
+        return getSettingsSectionOutput(
+            'user_sessions',
+            $this->trans('User sessions'),
+            'person-check',
+            self::$settings,
+            $this->get('user_settings', array())
+        );
+    }
+}
+
 class Hm_output_combined_message_list extends Hm_Output_Module {
     protected function output() {
         $messageList = [];
