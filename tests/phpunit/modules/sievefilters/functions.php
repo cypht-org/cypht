@@ -744,7 +744,6 @@ class Hm_Test_Sievefilters_Functions extends TestCase {
         $cached_client = $this->createMock(PhpSieveManager\ManageSieve\Client::class);
 
         $instances = (new ReflectionClass(Hm_Sieve_Client_Factory::class))->getProperty('instances');
-        $instances->setAccessible(true);
         $instances->setValue(null, array($cache_key => $cached_client));
 
         $client = (new Hm_Sieve_Client_Factory())->init(null, $imap_account, false);
@@ -767,7 +766,6 @@ class Hm_Test_Sievefilters_Functions extends TestCase {
         $bob_client = $this->createMock(PhpSieveManager\ManageSieve\Client::class);
 
         $instances = (new ReflectionClass(Hm_Sieve_Client_Factory::class))->getProperty('instances');
-        $instances->setAccessible(true);
         $instances->setValue(null, array($alice_key => $alice_client, $bob_key => $bob_client));
 
         $factory = new Hm_Sieve_Client_Factory();
@@ -787,7 +785,6 @@ class Hm_Test_Sievefilters_Functions extends TestCase {
         $client = new Hm_Sieve_Shared_Client('sieve.example.com');
         foreach (array('sock' => $socket, 'connected' => true) as $name => $value) {
             $property = new ReflectionProperty(PhpSieveManager\ManageSieve\Client::class, $name);
-            $property->setAccessible(true);
             $property->setValue($client, $value);
         }
 
