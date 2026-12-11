@@ -103,8 +103,13 @@ class Hm_Handler_load_custom_actions extends Hm_Handler_Module {
  */
 class Hm_Handler_sieve_filters_enabled_message_content extends Hm_Handler_Module {
     public function process() {
-        $server = $this->user_config->get('imap_servers')[$this->request->post['imap_server_id']];
-        $sieve_filters_enabled = $this->user_config->get('enable_sieve_filter_setting', DEFAULT_ENABLE_SIEVE_FILTER);
+        $servers = $this->user_config->get('imap_servers', array());
+        $server_id = $this->request->post['imap_server_id'] ?? '';
+        $server = (is_array($servers) && $server_id !== '' && isset($servers[$server_id])) ? $servers[$server_id] : false;
+        $sieve_filters_enabled = false;
+        if ($server) {
+            $sieve_filters_enabled = $this->user_config->get('enable_sieve_filter_setting', DEFAULT_ENABLE_SIEVE_FILTER);
+        }
         if ($sieve_filters_enabled && !empty($server['sieve_config_host'])) {
             $factory = get_sieve_client_factory($this->config);
             try {

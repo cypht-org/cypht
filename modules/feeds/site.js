@@ -314,5 +314,10 @@ function feedServersPageHandler() {
     if (dsp == 'block' || dsp == 'none') {
         $('.feed_section').css('display', dsp);
     }
+    if ($('#feed_just_added').val() === '1' && document.cookie.indexOf('hm_reload_folders=1') === -1) {
+        Hm_Folders.reload_folders(true, '.feeds_folders');
+    } else if ($('#feed_just_added').length) {
+        Hm_Folders.expand_after_update = '.feeds_folders';
+    }
 }
 

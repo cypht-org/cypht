@@ -14,12 +14,14 @@ add_output('info', 'feed_ids', true, 'feeds', 'page_js', 'before');
 /* servers page data */
 add_handler('servers', 'load_feeds_from_config',  true, 'feeds', 'load_user_data', 'after');
 add_handler('servers', 'process_add_feed', true, 'feeds', 'load_feeds_from_config', 'after');
+add_handler('servers', 'feed_just_added', true, 'feeds', 'process_add_feed', 'before');
 add_handler('servers', 'process_import_opml', true, 'feeds', 'process_add_feed', 'after');
 add_handler('servers', 'add_feeds_to_page_data', true, 'feeds', 'process_import_opml', 'after');
 add_handler('servers', 'save_feeds',  true, 'feeds', 'add_feeds_to_page_data', 'after');
 add_output('servers', 'add_feed_dialog', true, 'feeds', 'server_content_end', 'before');
 add_output('servers', 'import_opml_dialog', true, 'feeds', 'add_feed_dialog', 'after');
 add_output('servers', 'display_configured_feeds', true, 'feeds', 'import_opml_dialog', 'after');
+add_output('servers', 'feed_just_added', true, 'feeds', 'display_configured_feeds', 'after');
 add_output('servers', 'feed_ids', true, 'feeds', 'page_js', 'before');
 
 /* AJAX OPML import */
