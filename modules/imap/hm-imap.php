@@ -468,7 +468,15 @@ if (!class_exists('Hm_IMAP')) {
                 }
                 elseif (mb_strpos($line, 'NO') !== false || mb_strpos($line, 'BAD') !== false) {
                     $this->debug[] = 'SETACL failed: ' . $line;
-                    Hm_Msgs::add('SETACL failed:' . $line, 'danger');
+                    $reason = trim($line);
+                    if (preg_match('/^\S+\s+(?:NO|BAD)(?:\s+\[\s*([^\]]*?)\s*\])?(?:\s+(.*))?$/i', $reason, $matches)) {
+                        $reason = trim($matches[2] ?? '');
+                        if ($reason === '') {
+                            $code = trim($matches[1] ?? '');
+                            $reason = 'The server rejected the request for an unknown reason'.($code !== '' ? ' ('.$code.')' : '').'.';
+                        }
+                    }
+                    Hm_Msgs::add('Could not update folder permissions: '.htmlspecialchars($reason, ENT_QUOTES, 'UTF-8'), 'danger');
                     return false;
                 }
             }

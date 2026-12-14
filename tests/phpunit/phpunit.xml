@@ -150,6 +150,9 @@
     <testsuite name="modules_imap_bodystructure">
       <file>./modules/imap/bodystructure.php</file>
     </testsuite>
+    <testsuite name="modules_imap_acl">
+      <file>./modules/imap/acl.php</file>
+    </testsuite>
     <testsuite name="modules_core">
       <file>./modules/core/modules.php</file>
       <file>./modules/core/functions.php</file>
