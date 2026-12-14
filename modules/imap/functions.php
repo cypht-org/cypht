@@ -1730,6 +1730,80 @@ if (!hm_exists('is_imap_trash_folder')) {
     }
 }
 
+if (!hm_exists('message_ids_search_query')) {
+    /**
+     * Build an IMAP SEARCH query matching messages whose Message-ID, In-Reply-To
+     * or References header contains one of the given message ids
+     * @param array $ids message ids, angle brackets included
+     * @return string empty when no valid id is given
+     */
+    function message_ids_search_query($ids) {
+        $criteria = array();
+        foreach (array_unique(array_filter($ids, 'is_string')) as $id) {
+            if (!preg_match('/^<[^<>\s"\\\\]+>$/', $id)) {
+                continue;
+            }
+            foreach (array('MESSAGE-ID', 'IN-REPLY-TO', 'REFERENCES') as $header) {
+                $criteria[] = sprintf('HEADER %s "%s"', $header, $id);
+            }
+        }
+        if (!$criteria) {
+            return '';
+        }
+        $query = array_pop($criteria);
+        while ($criteria) {
+            $query = 'OR '.array_pop($criteria).' '.$query;
+        }
+        return $query;
+    }
+}
+
+if (!hm_exists('conversation_message_ids')) {
+    /**
+     * Message ids that tie a message to its conversation
+     * @param array $headers message headers
+     * @return array the first id of the thread followed by the most recent ones
+     */
+    function conversation_message_ids($headers) {
+        $headers = lc_headers($headers);
+        $ids = array_values(array_unique(array_merge(
+            parse_message_ids($headers['references'] ?? ''),
+            parse_message_ids($headers['in-reply-to'] ?? ''),
+            parse_message_ids($headers['message-id'] ?? '')
+        )));
+        if (count($ids) > 20) {
+            $ids = array_merge(array_slice($ids, 0, 1), array_slice($ids, -19));
+        }
+        return $ids;
+    }
+}
+
+if (!hm_exists('sort_conversation_messages')) {
+    /**
+     * Remove copies of the same message found in several folders and sort by date
+     * @param array $messages message list rows with a folder key, preferred copies first
+     * @return array
+     */
+    function sort_conversation_messages($messages) {
+        $unique = array();
+        foreach ($messages as $msg) {
+            $ids = parse_message_ids($msg['message_id'] ?? '');
+            $key = $ids ? $ids[0] : $msg['folder'].':'.$msg['uid'];
+            if (!array_key_exists($key, $unique)) {
+                $unique[$key] = $msg;
+            }
+        }
+        $time = function ($msg) {
+            $date = strtotime($msg['date'] ?? '') ?: strtotime($msg['internal_date'] ?? '');
+            return $date ?: 0;
+        };
+        usort($unique, function ($a, $b) use ($time) {
+            return $time($a) <=> $time($b);
+        });
+        return $unique;
+    }
+}
+
 if (!hm_exists('parse_mstnef')) {
     function parse_mstnef($config) {
         [

@@ -2269,6 +2269,57 @@ class Hm_Handler_imap_store_reply_details extends Hm_Handler_Module {
 }
 
 /**
+ * Find the other messages of a conversation in every folder of the account
+ * except Trash and Junk
+ * @subpackage imap/handler
+ */
+class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
+    public function process() {
+        list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
+        if (!$success) {
+            return;
+        }
+        $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
+        if (!$mailbox || !$mailbox->authed() || $mailbox->server_type() !== 'IMAP') {
+            return;
+        }
+        $mailbox->set_read_only(true);
+        $current = hex2bin($form['folder']);
+        $ids = conversation_message_ids($mailbox->get_message_headers($current, $form['imap_msg_uid']) ?: array());
+        if (!$ids) {
+            return;
+        }
+
+        $specials = get_special_folders($this, $form['imap_server_id']);
+        $skip = array_filter(array($specials['trash'] ?? '', $specials['junk'] ?? ''));
+        $folders = array($current);
+        foreach ($mailbox->get_folders() ?: array() as $name => $folder) {
+            if (empty($folder['noselect']) && $name !== $current && !in_array($name, $skip, true)) {
+                $folders[] = $name;
+            }
+        }
+
+        $messages = array();
+        foreach ($folders as $folder) {
+            $uids = $mailbox->search_conversation($folder, $ids);
+            if (!$uids) {
+                continue;
+            }
+            foreach ($mailbox->get_message_list($folder, $uids) as $msg) {
+                $msg['folder'] = $folder;
+                $messages[] = $msg;
+            }
+        }
+        $messages = sort_conversation_messages($messages);
+        if (count($messages) > 1) {
+            $this->out('conversation_messages', array_slice($messages, -50));
+            $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
+            $this->out('conversation_server_id', $form['imap_server_id']);
+        }
+    }
+}
+
+/**
  * Get message source from an IMAP server
  */
 class Hm_Handler_imap_message_source extends Hm_Handler_Module {

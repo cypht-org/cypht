@@ -113,6 +113,7 @@ if (!defined("IMAP_TEST")) {
         public function is_supported() { return null; }
         public function get_message_sort_order() { return null; }
         public function search() { return null; }
+        public function search_message_ids() { return null; }
         public function sort_by_fetch() { return null; }
         public function message_action() { return null; }
     }

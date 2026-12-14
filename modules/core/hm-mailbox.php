@@ -623,6 +623,19 @@ class Hm_Mailbox {
         }
     }
 
+    /**
+     * Find the messages of a folder linked to the given message ids (IMAP only)
+     * @param string $folder folder name
+     * @param array $ids message ids, angle brackets included
+     * @return array list of UIDs
+     */
+    public function search_conversation($folder, $ids) {
+        if ($this->type !== self::TYPE_IMAP || ! $this->select_folder($folder)) {
+            return [];
+        }
+        return $this->connection->search_message_ids($ids);
+    }
+
     public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true) {
         if (! $this->select_folder($folder)) {
             return [];

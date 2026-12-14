@@ -237,6 +237,48 @@ class Hm_Output_filter_message_struct extends Hm_Output_Module {
 }
 
 /**
+ * Format the conversation of the message view
+ * @subpackage imap/output
+ */
+class Hm_Output_filter_message_conversation extends Hm_Output_Module {
+    protected function output() {
+        $messages = $this->get('conversation_messages', array());
+        if (count($messages) < 2) {
+            return;
+        }
+        $current = $this->get('conversation_current', array());
+        $server_id = $this->get('conversation_server_id', '');
+        $res = '<div class="msg_conversation card my-3">'.
+            '<div class="card-header small fw-semibold">'.$this->trans('Conversation').
+            ' <span class="badge text-bg-secondary">'.count($messages).'</span></div>'.
+            '<div class="list-group list-group-flush">';
+        foreach ($messages as $msg) {
+            $from = format_imap_from_fld($msg['from'] ?? '') ?: $this->trans('[No From]');
+            $subject = trim($msg['subject'] ?? '') ?: $this->trans('[No Subject]');
+            $date = translate_time_str(human_readable_interval($msg['date'] ?: $msg['internal_date']), $this);
+            $unseen = !mb_stristr($msg['flags'] ?? '', 'seen');
+            $line = '<span class="text-truncate'.($unseen ? ' fw-bold' : '').'">'.$this->html_safe($from).'</span>'.
+                '<span class="text-muted small text-truncate flex-grow-1">'.$this->html_safe($subject).'</span>'.
+                '<span class="badge text-bg-light border">'.$this->html_safe($msg['folder']).'</span>'.
+                '<span class="text-muted small text-nowrap">'.$this->html_safe($date).'</span>';
+            $classes = 'list-group-item d-flex gap-3 align-items-center';
+            if ($msg['folder'] === ($current['folder'] ?? null) && (string) $msg['uid'] === (string) ($current['uid'] ?? '')) {
+                $res .= '<div class="'.$classes.' list-group-item-secondary" aria-current="true">'.$line.'</div>';
+            }
+            else {
+                $url = $this->build_page_url('message', array(
+                    'uid' => (int) $msg['uid'],
+                    'list_path' => 'imap_'.$this->html_safe($server_id).'_'.bin2hex($msg['folder'])
+                ), true);
+                $res .= '<a class="'.$classes.' list-group-item-action" href="'.$url.'">'.$line.'</a>';
+            }
+        }
+        $res .= '</div></div>';
+        $this->out('conversation_display', $res);
+    }
+}
+
+/**
  * Format the message headers section of the message view
  * @subpackage imap/output
  */

@@ -1537,6 +1537,40 @@ if (!class_exists('Hm_IMAP')) {
         }
 
         /**
+         * Find the messages of the selected mailbox linked to the given message ids
+         * @param array $ids message ids, angle brackets included
+         * @return array list of UIDs
+         */
+        public function search_message_ids($ids) {
+            $query = message_ids_search_query($ids);
+            if (!$query) {
+                return array();
+            }
+            $command = 'UID SEARCH '.$query." NOT DELETED\r\n";
+            $cache = $this->check_cache($command);
+            if ($cache !== false) {
+                return $cache;
+            }
+            $this->send_command($command);
+            $result = $this->get_response(false, true);
+            $res = array();
+            if ($this->check_response($result, true)) {
+                array_pop($result);
+                foreach ($result as $vals) {
+                    if (in_array('SEARCH', $vals, true)) {
+                        foreach ($vals as $v) {
+                            if (ctype_digit((string) $v)) {
+                                $res[] = $v;
+                            }
+                        }
+                    }
+                }
+                return $this->cache_return_val($res, $command);
+            }
+            return $res;
+        }
+
+        /**
          * get the headers for the selected message
          * @param int $uid IMAP message UID
          * @param string $message_part IMAP message part number

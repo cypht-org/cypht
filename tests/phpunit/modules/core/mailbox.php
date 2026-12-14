@@ -410,6 +410,40 @@ class Hm_Test_Mailbox extends TestCase {
     }
 
     /**
+     * Test conversation search on IMAP
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_search_conversation_imap() {
+        $mock_imap = $this->createMock(Hm_IMAP::class);
+        $mock_imap->method('get_state')->willReturn('authenticated');
+        $mock_imap->selected_mailbox = ['name' => 'Sent'];
+        $mock_imap->method('select_mailbox')->willReturn(true);
+        $mock_imap->expects($this->once())
+            ->method('search_message_ids')
+            ->with(['<a@x.com>'])
+            ->willReturn([4, 9]);
+
+        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
+
+        $this->assertEquals([4, 9], $mailbox->search_conversation('Sent', ['<a@x.com>']));
+    }
+
+    /**
+     * Test conversation search is not run on JMAP
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_search_conversation_not_imap() {
+        $mock_jmap = $this->createMock(Hm_JMAP::class);
+        $mock_jmap->expects($this->never())->method('select_mailbox');
+
+        $mailbox = $this->createMailboxWithMockConnection('jmap', $mock_jmap);
+
+        $this->assertEquals([], $mailbox->search_conversation('Sent', ['<a@x.com>']));
+    }
+
+    /**
      * Test search without sort support
      * @preserveGlobalState disabled
      * @runInSeparateProcess

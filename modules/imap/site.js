@@ -758,6 +758,48 @@ function loadMessageCustomActions(detail, uid) {
     );
 }
 
+var messageConversations = {};
+var displayedConversation = null;
+
+function loadMessageConversation(detail, uid) {
+    if (!detail || detail.type !== 'imap' || !uid) {
+        return;
+    }
+    const key = [detail.server_id, detail.folder, uid].join('_');
+    displayedConversation = key;
+    const show = function() {
+        if (displayedConversation !== key) {
+            return;
+        }
+        $('.msg_text .msg_conversation').remove();
+        if (messageConversations[key].html) {
+            $('.msg_text .msg_text_inner').first().before(messageConversations[key].html);
+        }
+    };
+    const cached = messageConversations[key];
+    if (cached && Date.now() - cached.time < 60000) {
+        if (cached.html !== null) {
+            show();
+        }
+        return;
+    }
+    messageConversations[key] = {time: Date.now(), html: null};
+    Hm_Ajax.request(
+        [
+            {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_conversation'},
+            {'name': 'imap_server_id', 'value': detail.server_id},
+            {'name': 'imap_msg_uid', 'value': uid},
+            {'name': 'folder', 'value': detail.folder}
+        ],
+        function(res) {
+            messageConversations[key].html = res.conversation_display || '';
+            show();
+        },
+        [],
+        true
+    );
+}
+
 var get_message_content = function(msg_part, uid, list_path, listParent, detail, callback, noupdate) {
     if (!uid) {
         uid = $('.msg_uid').val();
@@ -781,6 +823,7 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
 
             // Custom actions are fetched separately since they may change without the message changing.
             loadMessageCustomActions(detail, uid);
+            loadMessageConversation(detail, uid);
 
             document.title = $('.msg_text .small_header').first().text();
             imap_message_view_finished(uid, detail, listParent);
