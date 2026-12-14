@@ -247,34 +247,62 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             return;
         }
         $current = $this->get('conversation_current', array());
-        $server_id = $this->get('conversation_server_id', '');
-        $res = '<div class="msg_conversation card my-3">'.
-            '<div class="card-header small fw-semibold">'.$this->trans('Conversation').
-            ' <span class="badge text-bg-secondary">'.count($messages).'</span></div>'.
-            '<div class="list-group list-group-flush">';
+        $server_id = $this->html_safe($this->get('conversation_server_id', ''));
+        $before = '';
+        $after = '';
+        $found = false;
         foreach ($messages as $msg) {
-            $from = format_imap_from_fld($msg['from'] ?? '') ?: $this->trans('[No From]');
-            $subject = trim($msg['subject'] ?? '') ?: $this->trans('[No Subject]');
-            $date = translate_time_str(human_readable_interval($msg['date'] ?: $msg['internal_date']), $this);
-            $unseen = !mb_stristr($msg['flags'] ?? '', 'seen');
-            $line = '<span class="text-truncate'.($unseen ? ' fw-bold' : '').'">'.$this->html_safe($from).'</span>'.
-                '<span class="text-muted small text-truncate flex-grow-1">'.$this->html_safe($subject).'</span>'.
-                '<span class="badge text-bg-light border">'.$this->html_safe($msg['folder']).'</span>'.
-                '<span class="text-muted small text-nowrap">'.$this->html_safe($date).'</span>';
-            $classes = 'list-group-item d-flex gap-3 align-items-center';
             if ($msg['folder'] === ($current['folder'] ?? null) && (string) $msg['uid'] === (string) ($current['uid'] ?? '')) {
-                $res .= '<div class="'.$classes.' list-group-item-secondary" aria-current="true">'.$line.'</div>';
+                $found = true;
+            }
+            elseif ($found) {
+                $after .= $this->conversation_item($msg, $server_id);
             }
             else {
-                $url = $this->build_page_url('message', array(
-                    'uid' => (int) $msg['uid'],
-                    'list_path' => 'imap_'.$this->html_safe($server_id).'_'.bin2hex($msg['folder'])
-                ), true);
-                $res .= '<a class="'.$classes.' list-group-item-action" href="'.$url.'">'.$line.'</a>';
+                $before .= $this->conversation_item($msg, $server_id);
             }
         }
-        $res .= '</div></div>';
-        $this->out('conversation_display', $res);
+        $this->out('conversation_before', '<div class="msg_conversation mb-3">'.
+            '<div class="small text-muted mb-2"><i class="bi bi-chat-left-text"></i> '.
+            sprintf($this->trans('Conversation of %d messages'), count($messages)).'</div>'.
+            ($before ? '<div class="list-group">'.$before.'</div>' : '').'</div>');
+        $this->out('conversation_after', $after ? '<div class="msg_conversation mt-3"><div class="list-group">'.$after.'</div></div>' : '');
+    }
+
+    private function conversation_item($msg, $server_id) {
+        $sender = process_address_fld($msg['from'] ?? '')[0] ?? array('label' => '', 'email' => '');
+        $name = trim($sender['label']) ?: trim($sender['email']) ?: $this->trans('[No From]');
+        $to = format_imap_from_fld($msg['to'] ?? '');
+        $preview = conversation_preview($msg['preview_msg'] ?? '') ?: trim($msg['subject'] ?? '');
+        $timestamp = strtotime($msg['date'] ?: $msg['internal_date']);
+        $date = translate_time_str(human_readable_interval($msg['date'] ?: $msg['internal_date']), $this);
+        $unseen = !mb_stristr($msg['flags'] ?? '', 'seen');
+        $folder = bin2hex($msg['folder']);
+        $args = sprintf('&amp;list_path=imap_%s_%s&amp;uid=%d', $server_id, $folder, $msg['uid']);
+        $reply = $this->build_page_url('compose', array('reply' => 1), true).$args;
+        return '<div class="list-group-item p-0 conversation_item" data-uid="'.(int) $msg['uid'].'" data-folder="'.$folder.'" data-server-id="'.$server_id.'">'.
+            '<div class="conversation_summary d-flex gap-3 px-3 py-2" role="button" tabindex="0" aria-expanded="false">'.
+            '<span class="conversation_avatar" style="background-color: hsl('.(crc32(mb_strtolower($sender['email'] ?: $name)) % 360).', 45%, 45%)" aria-hidden="true">'.
+            $this->html_safe(mb_strtoupper(mb_substr($name, 0, 1))).'</span>'.
+            '<div class="flex-grow-1 overflow-hidden">'.
+            '<div class="d-flex align-items-center gap-2">'.
+            '<span class="text-truncate '.($unseen ? 'fw-bold' : 'fw-semibold').'">'.$this->html_safe($name).'</span>'.
+            '<span class="conversation_email text-muted small text-truncate d-none">&lt;'.$this->html_safe($sender['email']).'&gt;</span>'.
+            '<span class="badge text-bg-light border fw-normal ms-auto">'.$this->html_safe($msg['folder']).'</span>'.
+            '<span class="text-muted small text-nowrap"'.($timestamp ? ' title="'.$this->html_safe(date('r', $timestamp)).'"' : '').'>'.$this->html_safe($date).'</span>'.
+            '<a class="btn btn-sm btn-link p-0 text-secondary" href="'.$reply.'" title="'.$this->trans('Reply').'"><i class="bi bi-reply"></i></a>'.
+            '</div>'.
+            '<div class="text-muted small text-truncate conversation_preview">'.$this->html_safe($preview).'</div>'.
+            ($to ? '<div class="text-muted small text-truncate conversation_to d-none">'.$this->trans('to').' '.$this->html_safe($to).'</div>' : '').
+            '</div></div>'.
+            '<div class="conversation_detail d-none">'.
+            '<div class="conversation_body mb-3"></div>'.
+            '<div class="d-flex flex-wrap gap-2">'.
+            '<a class="btn btn-sm btn-outline-secondary" href="'.$reply.'"><i class="bi bi-reply"></i> '.$this->trans('Reply').'</a>'.
+            '<a class="btn btn-sm btn-outline-secondary" href="'.$this->build_page_url('compose', array('reply_all' => 1), true).$args.'"><i class="bi bi-reply-all"></i> '.$this->trans('Reply-all').'</a>'.
+            '<a class="btn btn-sm btn-outline-secondary" href="'.$this->build_page_url('compose', array('forward' => 1), true).$args.'"><i class="bi bi-forward"></i> '.$this->trans('Forward').'</a>'.
+            '<a class="btn btn-sm btn-outline-secondary" href="'.$this->build_page_url('message', array(), true).$args.'"><i class="bi bi-box-arrow-up-right"></i> '.$this->trans('Open').'</a>'.
+            '</div></div></div>';
     }
 }
 

@@ -772,18 +772,16 @@ function loadMessageConversation(detail, uid) {
             return;
         }
         $('.msg_text .msg_conversation').remove();
-        if (messageConversations[key].html) {
-            $('.msg_text .msg_text_inner').first().before(messageConversations[key].html);
-        }
+        $('.msg_text').prepend(messageConversations[key].before).append(messageConversations[key].after);
     };
     const cached = messageConversations[key];
     if (cached && Date.now() - cached.time < 60000) {
-        if (cached.html !== null) {
+        if (cached.loaded) {
             show();
         }
         return;
     }
-    messageConversations[key] = {time: Date.now(), html: null};
+    messageConversations[key] = {time: Date.now(), loaded: false, before: '', after: ''};
     Hm_Ajax.request(
         [
             {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_conversation'},
@@ -792,13 +790,61 @@ function loadMessageConversation(detail, uid) {
             {'name': 'folder', 'value': detail.folder}
         ],
         function(res) {
-            messageConversations[key].html = res.conversation_display || '';
+            Object.assign(messageConversations[key], {
+                loaded: true,
+                before: res.conversation_before || '',
+                after: res.conversation_after || ''
+            });
             show();
         },
         [],
         true
     );
 }
+
+function toggleConversationItem(item) {
+    const expanded = !item.hasClass('expanded');
+    item.toggleClass('expanded', expanded);
+    item.find('.conversation_summary').attr('aria-expanded', expanded);
+    item.find('.conversation_detail, .conversation_email, .conversation_to').toggleClass('d-none', !expanded);
+    item.find('.conversation_preview').toggleClass('d-none', expanded);
+
+    const body = item.find('.conversation_body');
+    if (!expanded || body.data('loaded')) {
+        return;
+    }
+    body.data('loaded', true).html('<div class="spinner-border spinner-border-sm text-secondary" role="status"></div>');
+    Hm_Ajax.request(
+        [
+            {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_content'},
+            {'name': 'imap_msg_uid', 'value': item.data('uid')},
+            {'name': 'imap_msg_part', 'value': ''},
+            {'name': 'imap_server_id', 'value': item.data('server-id')},
+            {'name': 'folder', 'value': item.data('folder')}
+        ],
+        function(res) {
+            const content = $('<div>').html(res.msg_text || '');
+            content.find('.msg_text_inner').removeClass('msg_text_inner').addClass('conversation_text');
+            body.html(content.html());
+            item.find('.conversation_summary .fw-bold').removeClass('fw-bold').addClass('fw-semibold');
+        },
+        [],
+        true
+    );
+}
+
+$(document).on('click', '.msg_conversation .conversation_summary', function(e) {
+    if (!$(e.target).closest('a').length) {
+        toggleConversationItem($(this).closest('.conversation_item'));
+    }
+});
+
+$(document).on('keydown', '.msg_conversation .conversation_summary', function(e) {
+    if (e.target === this && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        toggleConversationItem($(this).closest('.conversation_item'));
+    }
+});
 
 var get_message_content = function(msg_part, uid, list_path, listParent, detail, callback, noupdate) {
     if (!uid) {

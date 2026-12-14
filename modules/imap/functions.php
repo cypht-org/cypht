@@ -1778,6 +1778,26 @@ if (!hm_exists('conversation_message_ids')) {
     }
 }
 
+if (!hm_exists('conversation_preview')) {
+    /**
+     * Short text of a message for the conversation view, without MIME
+     * leftovers nor the quoted text of a reply
+     * @param string $preview preview_msg of a message list row
+     * @return string
+     */
+    function conversation_preview($preview) {
+        $text = preg_replace('/--\S{6,}/', ' ', (string) $preview);
+        $text = preg_replace('/\b(Content-[\w-]+|MIME-Version):\s*[^\s;]+(;\s*[\w-]+=(?:"[^"]*"|[^\s;]+))*/i', ' ', $text);
+        if (preg_match('/=[0-9A-F]{2}/', $text)) {
+            $text = quoted_printable_decode(preg_replace('/=\s+/', '', $text));
+        }
+        $text = preg_split('/(?:^|\s)>(?:\s|$)/', $text)[0];
+        $text = preg_replace('/\sOn\s.{0,150}\s(?:said|wrote):?\s*$/i', '', ' '.$text);
+        $text = trim(preg_replace('/\s+/u', ' ', mb_convert_encoding($text, 'UTF-8', 'UTF-8')));
+        return mb_strlen($text) > 140 ? mb_substr($text, 0, 140).'...' : $text;
+    }
+}
+
 if (!hm_exists('sort_conversation_messages')) {
     /**
      * Remove copies of the same message found in several folders and sort by date

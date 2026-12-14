@@ -2305,7 +2305,7 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
             if (!$uids) {
                 continue;
             }
-            foreach ($mailbox->get_message_list($folder, $uids) as $msg) {
+            foreach ($mailbox->get_message_list($folder, $uids, true, true) as $msg) {
                 $msg['folder'] = $folder;
                 $messages[] = $msg;
             }

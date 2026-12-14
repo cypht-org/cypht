@@ -84,6 +84,37 @@
   font-family: inherit;
   font-size: 100%;
 }
+.msg_conversation .conversation_summary:hover {
+  background-color: var(--bs-tertiary-bg);
+}
+.msg_conversation .conversation_summary:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+.msg_conversation .conversation_avatar {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-weight: 600;
+}
+.msg_conversation .conversation_detail {
+  padding: 0 1rem 1rem calc(2rem + 36px);
+}
+.msg_conversation .conversation_text {
+  font-family: monospace;
+  overflow-x: auto;
+}
+.mobile .msg_conversation .conversation_detail {
+  padding-left: 1rem;
+}
+.mobile .msg_conversation .conversation_text {
+  font-family: inherit;
+}
 /* .msg_headers { max-width: 100%; border-bottom: solid 1px #ddd; color: #777; padding: 0px; padding-bottom: 10px; padding-top: 10px; } */
 .imap_envelope {
   max-width: 100%;

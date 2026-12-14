@@ -636,9 +636,12 @@ class Hm_Mailbox {
         return $this->connection->search_message_ids($ids);
     }
 
-    public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true) {
+    public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true, $include_preview = false) {
         if (! $this->select_folder($folder)) {
             return [];
+        }
+        if ($include_preview && $this->type === self::TYPE_IMAP) {
+            return $this->connection->get_message_list($msg_ids, include_content_body: true, exclude_auto_bcc: $exclude_auto_bcc);
         }
         if ($this->is_imap()) {
             return $this->connection->get_message_list($msg_ids, exclude_auto_bcc: $exclude_auto_bcc);
