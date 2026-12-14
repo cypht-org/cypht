@@ -168,6 +168,34 @@ class Hm_Test_Core_Message_Functions extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_parse_message_ids() {
+        $this->assertEquals(array('<a@x.com>', '<b@x.com>'), parse_message_ids("<a@x.com>\r\n <b@x.com> <a@x.com>"));
+        $this->assertEquals(array('<a@x.com>', '<b@x.com>'), parse_message_ids(array('<a@x.com>', '<b@x.com>')));
+        $this->assertEquals(array(), parse_message_ids('no id here'));
+        $this->assertEquals(array(), parse_message_ids(null));
+    }
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_reply_references() {
+        $this->assertEquals('<parent@x.com>', reply_references(array('Message-Id' => '<parent@x.com>'), 'reply'));
+        $this->assertEquals('<root@x.com> <parent@x.com>', reply_references(array(
+            'Message-Id' => '<parent@x.com>', 'In-Reply-To' => '<root@x.com>'), 'reply_all'));
+        $this->assertEquals('<root@x.com> <mid@x.com> <parent@x.com>', reply_references(array(
+            'Message-Id' => '<parent@x.com>', 'In-Reply-To' => '<mid@x.com>', 'References' => '<root@x.com> <mid@x.com>'), 'reply'));
+        $this->assertEquals('', reply_references(array('Message-Id' => '<parent@x.com>'), 'forward'));
+
+        $chain = implode(' ', array_map(function ($i) { return '<m'.$i.'@x.com>'; }, range(1, 15)));
+        $ids = explode(' ', reply_references(array('Message-Id' => '<last@x.com>', 'References' => $chain), 'reply'));
+        $this->assertCount(10, $ids);
+        $this->assertEquals('<m1@x.com>', $ids[0]);
+        $this->assertEquals('<last@x.com>', end($ids));
+    }
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_format_reply_fields() {
         $headers = array(
             'To' => '"me" <some@body.com>',

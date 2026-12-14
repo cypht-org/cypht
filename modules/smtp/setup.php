@@ -198,6 +198,7 @@ return array(
         'compose_body' => FILTER_UNSAFE_RAW,
         'compose_subject' => FILTER_UNSAFE_RAW,
         'compose_in_reply_to' => FILTER_UNSAFE_RAW,
+        'compose_references' => FILTER_UNSAFE_RAW,
         'compose_cc' => FILTER_UNSAFE_RAW,
         'compose_bcc' => FILTER_UNSAFE_RAW,
         'compose_delivery_receipt' => FILTER_VALIDATE_BOOLEAN,

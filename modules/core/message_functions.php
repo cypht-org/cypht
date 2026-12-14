@@ -473,6 +473,48 @@ function reply_to_id($headers, $type) {
 }}
 
 /**
+ * Extract the message ids from a Message-ID, In-Reply-To or References value
+ * @subpackage core/functions
+ * @param string|array $value header value
+ * @return array
+ */
+if (!hm_exists('parse_message_ids')) {
+function parse_message_ids($value) {
+    if (is_array($value)) {
+        $value = implode(' ', $value);
+    }
+    if (!is_string($value) || !preg_match_all('/<[^<>\s"\\\\]+>/', $value, $matches)) {
+        return array();
+    }
+    return array_values(array_unique($matches[0]));
+}}
+
+/**
+ * Build the References header of a reply (RFC 5322 3.6.4), keeping the
+ * first id and the most recent ones so the header stays a reasonable size
+ * @subpackage core/functions
+ * @param array $headers headers of the message being replied to
+ * @param string $type reply type
+ * @return string
+ */
+if (!hm_exists('reply_references')) {
+function reply_references($headers, $type) {
+    if ($type == 'forward') {
+        return '';
+    }
+    $headers = lc_headers($headers);
+    $ids = parse_message_ids($headers['references'] ?? '');
+    if (!$ids) {
+        $ids = parse_message_ids($headers['in-reply-to'] ?? '');
+    }
+    $ids = array_values(array_unique(array_merge($ids, parse_message_ids($headers['message-id'] ?? ''))));
+    if (count($ids) > 10) {
+        $ids = array_merge(array_slice($ids, 0, 1), array_slice($ids, -9));
+    }
+    return implode(' ', $ids);
+}}
+
+/**
  * Get reply field details
  * @subpackage core/functions
  * @param string $body message body

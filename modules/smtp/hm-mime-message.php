@@ -39,6 +39,7 @@ class Hm_MIME_Msg {
 
         if ($in_reply_to_id) {
             $this->headers['In-Reply-To'] = $in_reply_to_id;
+            $this->headers['References'] = $in_reply_to_id;
         }
         $this->bcc = $bcc;
         if ($from_name) {
@@ -68,6 +69,18 @@ class Hm_MIME_Msg {
     /* return headers array */
     function get_headers() {
       return $this->headers;
+    }
+
+    /* set the References header of a reply, ending with the In-Reply-To id */
+    function set_references($references) {
+        if (empty($this->headers['In-Reply-To'])) {
+            return;
+        }
+        $parent = parse_message_ids($this->headers['In-Reply-To']);
+        $ids = array_merge(array_diff(parse_message_ids($references), $parent), $parent);
+        if ($ids) {
+            $this->headers['References'] = implode(' ', $ids);
+        }
     }
 
     /* add attachments */
