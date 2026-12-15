@@ -1011,6 +1011,9 @@ class Hm_Test_Core_Output_Modules extends TestCase {
             $this->assertStringContainsString('id="'.$right['id'].'" value="'.$right['code'].'"', $html);
             $this->assertStringContainsString('>'.$label.'</label>', $html);
         }
+
+        $notice = '<div id="shareIdentifierHelp" class="form-text mb-2">The recipient must be recognized by your mail server and able to access it. Sharing does not automatically add the folder to an account with another provider.</div>';
+        $this->assertStringContainsString('id="email" name="email" aria-describedby="shareIdentifierHelp" required placeholder="Enter email">'.$notice, $res->output_response[0]);
     }
     /**
      * @preserveGlobalState disabled
