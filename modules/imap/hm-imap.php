@@ -714,7 +714,8 @@ if (!class_exists('Hm_IMAP')) {
                     if (($folder == $namespace && $namespace) || mb_stristr($flags, 'hashchildren') || mb_stristr($flags, 'haschildren')) {
                         $has_kids = true;
                     }
-                    if ($folder != 'INBOX' && $folder != $namespace && mb_stristr($flags, 'noselect')) {
+                    if ($folder != 'INBOX' && $folder != $namespace &&
+                        (mb_stristr($flags, 'noselect') || mb_stristr($flags, 'nonexistent'))) {
                         $no_select = true;
                     }
                     /* EIMS work-around */
