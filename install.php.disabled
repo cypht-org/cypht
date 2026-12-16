@@ -20,9 +20,9 @@
 error_reporting(E_ALL);
 ini_set('display_errors', '0');
 
-define('APP_PATH', __DIR__.'/');
-require APP_PATH.'lib/installer.php';
-require APP_PATH.'lib/web_installer.php';
+define('APP_PATH', __DIR__ . '/');
+require APP_PATH . 'lib/installer.php';
+require APP_PATH . 'lib/web_installer.php';
 
 header('X-Content-Type-Options: nosniff');
 header('Cache-Control: no-store');
@@ -30,11 +30,15 @@ header('Cache-Control: no-store');
 $installer = new Hm_Installer();
 
 if ($installer->envExists()) {
-    render_page('Already installed', '<p>Cypht is already configured. Delete .env first if you really want to run the installer again.</p>', 'locked');
+    render_page(
+        'Already installed',
+        '<p>A <code>.env</code> file is already present, so Cypht treats this install as configured. To run the installer again, delete <code>.env</code> from the app root, then reload this page</p>',
+        'locked'
+    );
     exit;
 }
 
-$web_installer = new Hm_Web_Installer($installer, APP_PATH.'.install_token');
+$web_installer = new Hm_Web_Installer($installer, APP_PATH . '.install_token');
 
 session_set_cookie_params(['httponly' => true, 'samesite' => 'Lax', 'secure' => Hm_Web_Installer::isHttps($_SERVER)]);
 session_start();
@@ -45,8 +49,19 @@ if (!$web_installer->tokenExists()) {
 
 $given_token = $_GET['token'] ?? ($_POST['token'] ?? '');
 if (!$web_installer->tokenMatches($given_token)) {
-    render_page('Installer locked', '<p>Missing or invalid access token.</p>'.
-        '<p>Retrieve it from <code>.install_token</code> next to this script (over FTP, SSH, or your host\'s file manager; enable "show hidden files" if needed), then reopen this page with <code>?token=</code> appended.</p>', 'locked');
+    render_page(
+        'Missing or invalid access token',
+        '<p>Retrieve it from <code>.install_token</code> next to this script (over <strong>FTP</strong>, <strong>SSH</strong>, or your host\'s <strong>file manager</strong>; enable "<strong>show hidden files</strong>" if needed), then paste it below.</p>' .
+            '<form class="status-token-form" method="get" action="">' .
+            '<div class="status-token-row">' .
+            '<input type="text" name="token" autocomplete="off" spellcheck="false" placeholder="Paste token here" required aria-label="Access token">' .
+            '<button type="submit" class="status-link status-token-submit" aria-label="Open installer">' .
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>' .
+            '</button>' .
+            '</div>' .
+            '</form>',
+        'locked'
+    );
     exit;
 }
 
@@ -61,7 +76,13 @@ if (empty($_SESSION['token_verified'])) {
 
 $missing = array_keys(array_filter($installer->checkRequirements(), fn($ok) => !$ok));
 if (!empty($missing)) {
-    render_page('Missing requirements', '<p>The server is missing: '.htmlspecialchars(implode(', ', $missing)).'</p>', 'error');
+    render_page(
+        'Missing requirements',
+        '<p>PHP is missing packages required to continue installation:</p>' .
+            '<ul><li>' . implode('</li><li>', array_map(static fn($item) => '<code>' . htmlspecialchars($item) . '</code>', $missing)) . '</li></ul>' .
+            '<p>Install them on the server, then reload this page.</p>',
+        'error'
+    );
     exit;
 }
 
@@ -102,166 +123,361 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($ajax_action, ['test_auth_
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!Hm_Web_Installer::secretMatches($csrf_token, $_POST['csrf_token'] ?? '')) {
-        render_page('Installer locked', '<p>Invalid session, reload the form and try again.</p>', 'locked');
+        render_page(
+            'Installer locked',
+            '<p>Your session expired or the security token no longer matches.</p>' .
+                '<p>Reload <code>install.php</code> with a valid <code>?token=...</code> and submit the form again.</p>',
+            'locked'
+        );
         exit;
     }
 
     $values = Hm_Web_Installer::collectFormValues($_POST);
     $errors = Hm_Web_Installer::validate($values, APP_PATH);
     if (!empty($errors)) {
-        render_page('Installation failed', '<ul><li>'.implode('</li><li>', array_map('htmlspecialchars', $errors)).'</li></ul>', 'error');
+        render_page(
+            'Installation failed',
+            '<p>Some required values are missing or invalid:</p>' .
+                '<ul><li>' . implode('</li><li>', array_map('htmlspecialchars', $errors)) . '</li></ul>' .
+                '<p>Go back to the form, fix these fields, and try again.</p>',
+            'error'
+        );
         exit;
     }
 
     try {
         $result = $web_installer->install($values, $_POST['admin_user'] ?? '', $_POST['admin_pass'] ?? '');
-        $body = '<pre>'.htmlspecialchars($result['output']).'</pre>';
 
         if ($result['success']) {
             $web_installer->consumeToken();
-            render_page('Installation complete', $body.'<p><strong>Delete or rename install.php now.</strong></p>', 'success');
-        }
-        else {
+            render_page(
+                'Installation complete',
+                '<p>Cypht is configured. For security, delete or rename <code>install.php</code> now so this wizard cannot run again.</p>' .
+                    status_log_html((string) $result['output'], true),
+                'success'
+            );
+        } else {
             $hint = $result['env_written']
-                ? '<p>.env was written before this step failed. If you retry, delete .env first or the installer will report itself as already configured.</p>'
+                ? '<p><code>.env</code> was already written before this failure. Delete <code>.env</code> before retrying, or the installer will report Cypht as already installed.</p>'
                 : '';
-            render_page('Installation failed', $body.$hint, 'error');
+            render_page(
+                'Installation failed',
+                '<p>Setup stopped before finishing. Review the log below, then retry.</p>' .
+                    $hint .
+                    status_log_html((string) $result['output'], false),
+                'error'
+            );
         }
-    }
-    catch (Throwable $e) {
-        error_log('Cypht installer error: '.$e->getMessage());
-        render_page('Installation failed', '<p>An unexpected error occurred. Check the server error log.</p>', 'error');
+    } catch (Throwable $e) {
+        error_log('Cypht installer error: ' . $e->getMessage());
+        render_page(
+            'Installation failed',
+            '<p>An unexpected server error stopped installation.</p>' .
+                '<p>Check the PHP error log, then reload and try again.</p>',
+            'error'
+        );
     }
     exit;
 }
 
 render_form($csrf_token, $given_token);
 
-function field($name, $label, $type = 'text', $hint = '', $required = false) {
-    $hint_html = $hint ? '<span class="hint">'.htmlspecialchars($hint).'</span>' : '';
-    $input = '<input type="'.$type.'" name="'.htmlspecialchars($name).'" autocomplete="off"'.
-        ($required ? ' data-required' : '').'>';
+function field($name, $label, $type = 'text', $hint = '', $required = false)
+{
+    $hint_html = $hint ? '<span class="hint">' . htmlspecialchars($hint) . '</span>' : '';
+    $req_html = $required ? '<span class="req" aria-hidden="true">*</span>' : '';
+    $input = '<input type="' . $type . '" name="' . htmlspecialchars($name) . '" autocomplete="off"' .
+        ($required ? ' data-required' : '') . '>';
+    $label_text = '<span class="field-label-text">' . htmlspecialchars($label) . '</span>';
     if ($type === 'checkbox') {
-        return '<label class="checkbox">'.$input.htmlspecialchars($label).$hint_html.'</label>';
+        return '<label class="field-label checkbox">' . $input .
+            $label_text . $req_html . $hint_html . '</label>';
     }
-    return '<label>'.htmlspecialchars($label).$hint_html.$input.'</label>';
+    return '<label class="field-label"><span class="field-label-line">' .
+        $label_text . $req_html . $hint_html .
+        '</span>' . $input . '</label>';
 }
 
-function driver_select() {
+function driver_select()
+{
     $opts = '';
     foreach (['mysql', 'pgsql', 'sqlite'] as $driver) {
-        $opts .= '<option value="'.$driver.'">'.$driver.'</option>';
+        $opts .= '<option value="' . $driver . '">' . $driver . '</option>';
     }
-    return '<label>Driver<select name="DB_DRIVER" data-required>'.$opts.'</select></label>';
+    return '<label class="field-label"><span class="field-label-line"><span class="field-label-text">Driver</span><span class="req" aria-hidden="true">*</span></span><select name="DB_DRIVER" data-required>' . $opts . '</select></label>';
 }
 
-function auth_type_select() {
-    $opts = '';
-    foreach (['DB' => 'Database', 'IMAP' => 'IMAP server', 'LDAP' => 'LDAP server'] as $value => $label) {
-        $opts .= '<option value="'.$value.'">'.htmlspecialchars($label).'</option>';
+function auth_type_select()
+{
+    $choices = [
+        'DB' => [
+            'label' => 'Database',
+            'icon' => '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="8" width="28" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10" y="19" width="28" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10" y="30" width="28" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="13" r="1.5" fill="currentColor"/><circle cx="16" cy="24" r="1.5" fill="currentColor"/><circle cx="16" cy="35" r="1.5" fill="currentColor"/></svg>',
+        ],
+        'IMAP' => [
+            'label' => 'IMAP server',
+            'icon' => '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="12" width="32" height="24" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 16l16 11L40 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        ],
+        'LDAP' => [
+            'label' => 'LDAP server',
+            'icon' => '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="14" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="34" r="4" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="36" cy="34" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M24 19v6M24 25l-8 5M24 25l8 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+        ],
+    ];
+
+    $cards = '';
+    foreach ($choices as $value => $choice) {
+        $checked = $value === 'DB' ? ' checked' : '';
+        $cards .= '<label class="choice-card' . ($value === 'DB' ? ' is-selected' : '') . '">' .
+            '<span class="choice-icon">' . $choice['icon'] . '</span>' .
+            '<span class="choice-label">' . htmlspecialchars($choice['label']) . '</span>' .
+            '<input type="radio" name="AUTH_TYPE" value="' . htmlspecialchars($value) . '" data-required' . $checked . '>' .
+            '</label>';
     }
-    return '<label>Authentication method<select name="AUTH_TYPE" id="auth-type" data-required>'.$opts.'</select></label>';
+
+    return '<fieldset class="choice-group">' .
+        '<legend class="field-label">Authentication method</legend>' .
+        '<div class="choice-grid">' . $cards . '</div>' .
+        '</fieldset>';
 }
 
-function auth_fields_group($auth_type, $fields, $visible_by_default = false) {
-    return '<div class="auth-fields" data-auth="'.htmlspecialchars($auth_type).'"'.($visible_by_default ? '' : ' hidden').'>'.$fields.'</div>';
+function auth_fields_group($auth_type, $fields, $visible_by_default = false)
+{
+    return '<div class="auth-fields" data-auth="' . htmlspecialchars($auth_type) . '"' . ($visible_by_default ? '' : ' hidden') . '>' . $fields . '</div>';
 }
 
-function render_form($csrf_token, $token) {
+function field_group($title, $desc, $icon, $fields)
+{
+    return '<div class="field-group">' .
+        '<div class="field-group-header">' .
+        '<span class="field-group-icon" aria-hidden="true">' . $icon . '</span>' .
+        '<span class="field-group-title">' . htmlspecialchars($title) . '</span>' .
+        '<span class="field-group-desc">' . htmlspecialchars($desc) . '</span>' .
+        '</div>' .
+        '<div class="field-group-body">' . $fields . '</div>' .
+        '</div>';
+}
+
+function render_form($csrf_token, $token)
+{
+    $folder_icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-10z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/></svg>';
+    $person_icon = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.25" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M5.5 19.5c1.4-3.1 3.7-4.5 6.5-4.5s5.1 1.4 6.5 4.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>';
     $steps = [
-        ['title' => 'Authentication', 'validate' => 'auth', 'only_for' => '', 'fields' =>
-            auth_type_select().
-            auth_fields_group('DB',
-                driver_select().
-                field('DB_HOST', 'Host', 'text', '', true).
-                field('DB_NAME', 'Name', 'text', '', true).
-                field('DB_USER', 'User', 'text', '', true).
-                field('DB_PASS', 'Password', 'password'), true).
-            auth_fields_group('IMAP',
-                field('IMAP_AUTH_SERVER', 'Server', 'text', '', true).
-                field('IMAP_AUTH_PORT', 'Port', 'text', '', true).
-                field('IMAP_AUTH_TLS', 'Use TLS', 'checkbox').
-                field('IMAP_AUTH_NAME', 'Display name', 'text', 'optional, defaults to the server address').
-                field('IMAP_AUTH_SIEVE_CONF_HOST', 'Sieve filter server', 'text', 'optional')).
-            auth_fields_group('LDAP',
-                field('LDAP_AUTH_SERVER', 'Server', 'text', '', true).
-                field('LDAP_AUTH_PORT', 'Port', 'text', '', true).
-                field('LDAP_AUTH_BASE_DN', 'Base DN', 'text', '', true).
-                field('LDAP_AUTH_UID_ATTR', 'UID attribute', 'text', '', true).
-                field('LDAP_AUTH_TLS', 'Use TLS', 'checkbox'))],
-        ['title' => 'Storage', 'validate' => 'dirs', 'only_for' => '', 'fields' =>
-            field('USER_SETTINGS_DIR', 'User settings directory', 'text', 'outside the web root', true).
-            field('ATTACHMENT_DIR', 'Attachment directory', 'text', 'outside the web root', true)],
-        ['title' => 'Admin account (optional)', 'validate' => '', 'only_for' => 'DB', 'fields' =>
-            field('admin_user', 'Username').
-            field('admin_pass', 'Password', 'password')],
+        [
+            'title' => 'Authentication',
+            'desc' => 'Choose how users sign in',
+            'heading' => 'Set up authentication',
+            'lead' => 'Pick an authentication method and enter the connection details Cypht will use.',
+            'validate' => 'auth',
+            'only_for' => '',
+            'icon' => '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/><circle cx="12" cy="16" r="1.25" fill="currentColor"/></svg>',
+            'fields' =>
+            auth_type_select() .
+                auth_fields_group(
+                    'DB',
+                    field_group(
+                        'Database Information',
+                        'Driver, hostname, and database name used for authentication.',
+                        '<svg viewBox="0 0 20 20" aria-hidden="true"><path fill="currentColor" d="M4 5c0-1.007.875-1.755 1.9-2.223A10.2 10.2 0 0 1 10 2a10.2 10.2 0 0 1 4.1.777C15.125 3.245 16 3.993 16 5v5.109a3 3 0 0 0-1 .258V6.7q-.421.31-.9.525A10.2 10.2 0 0 1 10 8a10.2 10.2 0 0 1-4.1-.777A5 5 0 0 1 5 6.7V15c0 .374.356.875 1.318 1.313A9.2 9.2 0 0 0 10 17h.021q.018.081.039.161l-.76.764q-.03.03-.058.061a10.2 10.2 0 0 1-3.342-.763C4.875 16.755 4 16.007 4 15zm1 0c0 .374.356.875 1.318 1.313A9.2 9.2 0 0 0 10 7a9.2 9.2 0 0 0 3.682-.687C14.644 5.875 15 5.373 15 5c0-.374-.356-.875-1.318-1.313A9.2 9.2 0 0 0 10 3a9.2 9.2 0 0 0-3.682.687C5.356 4.125 5 4.626 5 5m14.198 5.854a.5.5 0 1 0-.707-.708l-1.186 1.186l-.035.053a2 2 0 0 0-2.436.3l-.6.6a.98.98 0 0 0 0 1.386l1.442 1.439a.98.98 0 0 0 1.387 0l.6-.6a2 2 0 0 0 .3-2.437a.4.4 0 0 0 .053-.035zm-5.671 3.521a.98.98 0 0 0-1.386 0l-.6.6a2 2 0 0 0-.3 2.437a.4.4 0 0 0-.053.035l-1.182 1.185a.5.5 0 0 0 .707.707l1.185-1.186l.036-.053a2 2 0 0 0 2.436-.3l.6-.6a.98.98 0 0 0 0-1.387z"/></svg>',
+                        '<div class="field-row field-row-host">' .
+                            driver_select() .
+                            field('DB_HOST', 'Hostname', 'text', '', true) .
+                            '</div>' .
+                            field('DB_NAME', 'Database Name', 'text', '', true)
+                    ) .
+                        field_group(
+                            'Database User',
+                            'Credentials Cypht will use to connect to the database.',
+                            '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M7 1.502a.5.5 0 0 0-.697-.46L1.909 2.925A1.5 1.5 0 0 0 1 4.304V8.5a.5.5 0 0 0 .697.46L2 8.83v1.084A1.5 1.5 0 0 1 0 8.5V4.304a2.5 2.5 0 0 1 1.515-2.298L5.91.123a1.5 1.5 0 0 1 2.073 1.142l-.03.013l-.952.44zm3 2a.5.5 0 0 0-.697-.46l-5 2.143a.5.5 0 0 0-.303.46v4.852a.5.5 0 0 0 .697.46l.303-.13v1.084a1.5 1.5 0 0 1-2-1.414V5.644c0-.6.358-1.142.91-1.378l5-2.143a1.5 1.5 0 0 1 2.088 1.302L10 3.853zm2.303 1.54a.5.5 0 0 1 .697.46v.54c.359.06.696.184 1 .36v-.9a1.5 1.5 0 0 0-2.09-1.38l-5 2.144A1.5 1.5 0 0 0 6 7.645v4.851a1.5 1.5 0 0 0 2.025 1.406A3 3 0 0 1 8 13.5q.001-.377.106-.721l-.407.176A.5.5 0 0 1 7 12.496V7.645c0-.2.12-.381.303-.46zM14.5 9a2 2 0 1 1-4 0a2 2 0 0 1 4 0m1.5 4.5c0 1.245-1 2.5-3.5 2.5S9 14.75 9 13.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5"/></svg>',
+                            field('DB_USER', 'Username', 'text', '', true) .
+                                field('DB_PASS', 'Password', 'password', '', true)
+                        ),
+                    true
+                ) .
+                auth_fields_group(
+                    'IMAP',
+                    field_group(
+                        'IMAP Server',
+                        'Connection details for authenticating against an IMAP mail server.',
+                        '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M3 7l9 7 9-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                        '<div class="field-row">' .
+                            field('IMAP_AUTH_SERVER', 'Server', 'text', '', true) .
+                            field('IMAP_AUTH_PORT', 'Port', 'text', '', true) .
+                            '</div>' .
+                            field('IMAP_AUTH_TLS', 'Use an encrypted TLS connection to protect login credentials', 'checkbox') .
+                            field('IMAP_AUTH_NAME', 'Display name', 'text', 'optional, defaults to the server address') .
+                            field('IMAP_AUTH_SIEVE_CONF_HOST', 'Sieve filter server', 'text', 'optional')
+                    )
+                ) .
+                auth_fields_group(
+                    'LDAP',
+                    field_group(
+                        'LDAP Directory',
+                        'Server and directory settings for authenticating against LDAP.',
+                        '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="2.5" fill="none" stroke="currentColor" stroke-width="1.75"/><circle cx="6" cy="17" r="2.25" fill="none" stroke="currentColor" stroke-width="1.75"/><circle cx="18" cy="17" r="2.25" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 9.5v4M12 13.5l-4.5 2M12 13.5l4.5 2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+                        '<div class="field-row">' .
+                            field('LDAP_AUTH_SERVER', 'Server', 'text', '', true) .
+                            field('LDAP_AUTH_PORT', 'Port', 'text', '', true) .
+                            '</div>' .
+                            field('LDAP_AUTH_BASE_DN', 'Base DN', 'text', '', true) .
+                            field('LDAP_AUTH_UID_ATTR', 'UID attribute', 'text', '', true) .
+                            field('LDAP_AUTH_TLS', 'Use an encrypted TLS connection to protect login credentials', 'checkbox')
+                    )
+                ),
+        ],
+        [
+            'title' => 'Storage',
+            'desc' => 'Where Cypht keeps data',
+            'heading' => 'Configure storage paths',
+            'lead' => 'Point Cypht to directories outside the web root for user settings and attachments.',
+            'validate' => 'dirs',
+            'only_for' => '',
+            'icon' => $folder_icon,
+            'fields' =>
+            field_group(
+                'Storage paths',
+                'Directories outside the web root for user settings and attachments.',
+                $folder_icon,
+                field('USER_SETTINGS_DIR', 'User settings directory', 'text', 'Outside the web root', true) .
+                    field('ATTACHMENT_DIR', 'Attachment directory', 'text', 'Outside the web root', true)
+            ),
+        ],
+        [
+            'title' => 'Admin account',
+            'desc' => 'Optional first user',
+            'heading' => 'Create an admin account',
+            'lead' => 'Optionally create the first database user. You can skip this and add accounts later.',
+            'validate' => '',
+            'only_for' => 'DB',
+            'icon' => $person_icon,
+            'fields' =>
+            field_group(
+                'Account details',
+                'Optional username and password for the first database user.',
+                $person_icon,
+                field('admin_user', 'Username') .
+                    field('admin_pass', 'Password', 'password')
+            ),
+        ],
     ];
 
     $panels = '';
-    $dots = '';
+    $sidebar_items = '';
     $i = 0;
     foreach ($steps as $step) {
         $i++;
-        $panels .= '<section class="step" data-step="'.$i.'"'.($i === 1 ? '' : ' hidden').
-            ($step['validate'] !== '' ? ' data-validate="'.htmlspecialchars($step['validate']).'"' : '').
-            ($step['only_for'] !== '' ? ' data-only-for="'.htmlspecialchars($step['only_for']).'"' : '').'>'.
-            '<h2>'.htmlspecialchars($step['title']).'</h2>'.
-            '<p class="step-error" hidden></p>'.
-            $step['fields'].'</section>';
-        $dots .= '<li'.($i === 1 ? ' class="active"' : '').'></li>';
+        $panels .= '<section class="step"' . ($i === 1 ? '' : ' hidden') .
+            ($step['validate'] !== '' ? ' data-validate="' . htmlspecialchars($step['validate']) . '"' : '') .
+            ($step['only_for'] !== '' ? ' data-only-for="' . htmlspecialchars($step['only_for']) . '"' : '') . '>' .
+            '<div class="step-top">' .
+            '<div class="step-heading">' .
+            '<h2>' . htmlspecialchars($step['heading']) . '</h2>' .
+            '<p class="step-lead">' . htmlspecialchars($step['lead']) . '</p>' .
+            '</div>' .
+            '<div class="step-error" hidden role="alert">' .
+            '<span class="step-error-icon" aria-hidden="true">' .
+            '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v5.25M12 15.85v.2" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>' .
+            '</span>' .
+            '<div class="step-error-copy">' .
+            '<p class="step-error-title">Could not continue</p>' .
+            '<p class="step-error-summary"></p>' .
+            '<p class="step-error-detail" hidden></p>' .
+            '</div>' .
+            '<button type="button" class="step-error-close" aria-label="Dismiss error">' .
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>' .
+            '</button>' .
+            '</div>' .
+            '</div>' .
+            '<div class="step-fields">' . $step['fields'] . '</div>' .
+            '</section>';
+        $sidebar_items .= '<li' . ($i === 1 ? ' class="active"' : '') .
+            ($step['only_for'] !== '' ? ' data-only-for="' . htmlspecialchars($step['only_for']) . '"' : '') . '>' .
+            '<span class="step-marker" aria-hidden="true"><span class="step-icon">' . $step['icon'] . '</span></span>' .
+            '<span class="step-title">' . htmlspecialchars($step['title']) . '</span>' .
+            '<span class="step-desc">' . htmlspecialchars($step['desc']) . '</span></li>';
     }
 
-    $body = '<ol class="steps">'.$dots.'</ol>'.
-        '<form method="post" id="install-form">'.
-        '<input type="hidden" name="csrf_token" value="'.htmlspecialchars($csrf_token).'">'.
-        '<input type="hidden" name="token" value="'.htmlspecialchars($token).'">'.
-        $panels.
-        '<div class="nav">'.
-        '<button type="button" id="back-btn" hidden>Back</button>'.
-        '<button type="button" id="next-btn">Next</button>'.
-        '<button type="submit" id="submit-btn" hidden>Install</button>'.
-        '</div>'.
-        '</form>'.
-        step_script();
-    render_page('Cypht installer', $body);
+    $sidebar = '<aside class="install-sidebar">' .
+        '<div class="sidebar-intro">' .
+        '<h2 class="sidebar-intro-title">Installation setup</h2>' .
+        '<p class="sidebar-intro-desc">Follow these steps to configure Cypht for your server.</p>' .
+        '</div>' .
+        '<ol class="steps">' . $sidebar_items . '</ol>' .
+        '</aside>';
+
+    $body = '<div class="install-body">' .
+        '<form method="post" id="install-form">' .
+        '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($csrf_token) . '">' .
+        '<input type="hidden" name="token" value="' . htmlspecialchars($token) . '">' .
+        $panels .
+        '<div class="nav">' .
+        '<button type="button" id="back-btn" hidden>Back</button>' .
+        '<button type="button" id="next-btn">Next</button>' .
+        '<button type="submit" id="submit-btn" hidden>Install</button>' .
+        '</div>' .
+        '</form>' .
+        '</div>';
+
+    render_page('Cypht installer', $sidebar . $body, 'wizard', false);
 }
 
-function step_script() {
+function step_script()
+{
     return <<<'HTML'
         <script>
         (function () {
             var form = document.getElementById('install-form');
             var steps = Array.prototype.slice.call(document.querySelectorAll('.step'));
-            var dots = document.querySelectorAll('.steps li');
+            var navItems = Array.prototype.slice.call(document.querySelectorAll('.steps li'));
             var backBtn = document.getElementById('back-btn');
             var nextBtn = document.getElementById('next-btn');
             var submitBtn = document.getElementById('submit-btn');
-            var authSelect = document.getElementById('auth-type');
+            var authRadios = Array.prototype.slice.call(document.querySelectorAll('input[name="AUTH_TYPE"]'));
             var current = steps[0];
+
+            function selectedAuthType() {
+                var checked = authRadios.find(function (radio) { return radio.checked; });
+                return checked ? checked.value : 'DB';
+            }
+
+            function syncAuthChoiceCards() {
+                authRadios.forEach(function (radio) {
+                    var card = radio.closest('.choice-card');
+                    if (card) {
+                        card.classList.toggle('is-selected', radio.checked);
+                    }
+                });
+            }
 
             // Steps with data-only-for are skipped unless it matches AUTH_TYPE.
             function activeSteps() {
+                var authType = selectedAuthType();
                 return steps.filter(function (el) {
-                    return !el.dataset.onlyFor || el.dataset.onlyFor === authSelect.value;
+                    return !el.dataset.onlyFor || el.dataset.onlyFor === authType;
                 });
             }
 
             function show(stepEl) {
+                var authType = selectedAuthType();
+                syncAuthChoiceCards();
                 document.querySelectorAll('.auth-fields').forEach(function (group) {
-                    group.hidden = group.dataset.auth !== authSelect.value;
+                    group.hidden = group.dataset.auth !== authType;
                 });
                 steps.forEach(function (el) {
                     var isCurrent = el === stepEl;
                     el.hidden = !isCurrent;
                     // Only required within the current step AND the active auth-fields group.
                     el.querySelectorAll('[data-required]').forEach(function (input) {
+                        if (input.name === 'AUTH_TYPE') {
+                            input.required = isCurrent;
+                            return;
+                        }
                         var group = input.closest('.auth-fields');
-                        input.required = isCurrent && (!group || group.dataset.auth === authSelect.value);
+                        input.required = isCurrent && (!group || group.dataset.auth === authType);
                     });
                 });
                 var active = activeSteps();
                 var idx = active.indexOf(stepEl);
-                dots.forEach(function (el, i) {
+                navItems.forEach(function (el, i) {
                     var activeIdx = active.indexOf(steps[i]);
                     el.hidden = activeIdx === -1;
                     el.classList.toggle('active', steps[i] === stepEl);
@@ -270,14 +486,62 @@ function step_script() {
                 backBtn.hidden = idx === 0;
                 nextBtn.hidden = idx === active.length - 1;
                 submitBtn.hidden = idx !== active.length - 1;
+                var nav = form.querySelector('.nav');
+                if (nav) {
+                    var visibleCount = [backBtn, nextBtn, submitBtn].filter(function (btn) {
+                        return btn && !btn.hidden;
+                    }).length;
+                    nav.classList.toggle('nav-single', visibleCount === 1);
+                }
                 current = stepEl;
             }
 
-            function showStepError(stepEl, message) {
-                var errorEl = stepEl.querySelector('.step-error');
-                errorEl.textContent = message || '';
-                errorEl.hidden = !message;
+            function humanizeStepError(message, fallback) {
+                var raw = String(message || '').trim();
+                var summary = fallback || 'Something went wrong. Review the details and try again.';
+                if (/getaddrinfo|php_network_getaddresses|nodename nor servname/i.test(raw)) {
+                    summary = 'Could not reach that host. Check the hostname and your network connection.';
+                } else if (/Connection refused/i.test(raw) || /\[2002\]/.test(raw)) {
+                    summary = 'Connection refused. Check the host address and port.';
+                } else if (/Access denied|\[1045\]/i.test(raw)) {
+                    summary = 'Login failed. Check the username and password.';
+                } else if (/Unknown database|\[1049\]/i.test(raw)) {
+                    summary = 'Database not found. Check the database name.';
+                } else if (/Permission denied|not writable|not usable/i.test(raw)) {
+                    summary = 'Those directories are not usable. Check the paths and permissions.';
+                } else if (raw && raw.length < 120 && !/^SQLSTATE/i.test(raw)) {
+                    summary = raw;
+                    raw = '';
+                }
+                return { summary: summary, detail: raw && raw !== summary ? raw : '' };
             }
+
+            function showStepError(stepEl, message, fallback) {
+                var errorEl = stepEl.querySelector('.step-error');
+                var summaryEl = errorEl.querySelector('.step-error-summary');
+                var detailEl = errorEl.querySelector('.step-error-detail');
+                if (!message) {
+                    summaryEl.textContent = '';
+                    detailEl.textContent = '';
+                    detailEl.hidden = true;
+                    errorEl.hidden = true;
+                    return;
+                }
+                var parts = humanizeStepError(message, fallback);
+                summaryEl.textContent = parts.summary;
+                detailEl.textContent = parts.detail;
+                detailEl.hidden = !parts.detail;
+                errorEl.hidden = false;
+            }
+
+            form.addEventListener('click', function (event) {
+                var closeBtn = event.target.closest('.step-error-close');
+                if (!closeBtn) return;
+                var stepEl = closeBtn.closest('.step');
+                if (stepEl) {
+                    showStepError(stepEl, '');
+                }
+            });
 
             var AJAX_ACTIONS = {
                 auth: 'test_auth_connection',
@@ -311,7 +575,11 @@ function step_script() {
             }
 
             nextBtn.addEventListener('click', function () {
-                if (!form.reportValidity()) return;
+                if (!form.reportValidity()) {
+                    current.classList.add('show-invalid');
+                    return;
+                }
+                current.classList.remove('show-invalid');
                 showStepError(current, '');
                 var validate = current.dataset.validate;
                 if (validate && AJAX_ACTIONS[validate]) {
@@ -320,7 +588,7 @@ function step_script() {
                             advance();
                         }
                         else {
-                            showStepError(current, result.error || DEFAULT_ERRORS[validate]);
+                            showStepError(current, result.error || DEFAULT_ERRORS[validate], DEFAULT_ERRORS[validate]);
                         }
                     });
                     return;
@@ -332,9 +600,14 @@ function step_script() {
                 var idx = active.indexOf(current);
                 show(active[Math.max(idx - 1, 0)]);
             });
-            if (authSelect) {
-                authSelect.addEventListener('change', function () { show(current); });
-            }
+            authRadios.forEach(function (radio) {
+                radio.addEventListener('change', function () {
+                    var active = activeSteps();
+                    // If the current panel was auth-gated (e.g. Admin on DB),
+                    // fall back to the last still-active step.
+                    show(active.indexOf(current) === -1 ? active[active.length - 1] : current);
+                });
+            });
 
             show(steps[0]);
         })();
@@ -342,183 +615,934 @@ function step_script() {
         HTML;
 }
 
-function render_page($title, $body, $variant = 'info') {
-    echo '<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'.
-        '<link rel="icon" href="data:,">'.
-        '<title>'.htmlspecialchars($title).'</title>'.
-        page_style().
-        '</head><body><main class="card '.$variant.'">'.
-        '<h1>'.htmlspecialchars($title).'</h1>'.
-        $body.
-        '</main></body></html>';
+function status_icon($variant)
+{
+    $icons = [
+        'locked' => '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+        'error' => '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 8v5M12 16.5v.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+        'success' => '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M8 12.5l2.5 2.5L16 9.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        'info' => '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.75"/><path d="M12 11v5M12 8v.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>',
+    ];
+    return $icons[$variant] ?? $icons['info'];
 }
 
-function page_style() {
+function status_log_html($output, $collapsed = true)
+{
+    $log_id = 'status-install-log';
+    $pre = '<pre id="' . $log_id . '" class="status-log"' . ($collapsed ? ' hidden' : '') . '>' .
+        htmlspecialchars($output) .
+        '</pre>';
+
+    if (!$collapsed) {
+        return $pre;
+    }
+
+    return '<button type="button" class="status-log-toggle" aria-expanded="false" aria-controls="' . $log_id . '">' .
+        'Show install log' .
+        '</button>' .
+        $pre;
+}
+
+function status_log_script()
+{
+    return <<<'JS'
+        <script>
+            (function () {
+                var toggle = document.querySelector('.status-log-toggle');
+                var log = document.getElementById('status-install-log');
+                if (!toggle || !log) return;
+                toggle.addEventListener('click', function () {
+                    var open = toggle.getAttribute('aria-expanded') === 'true';
+                    open = !open;
+                    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+                    toggle.textContent = open ? 'Hide install log' : 'Show install log';
+                    log.hidden = !open;
+                });
+            })();
+        </script>
+JS;
+}
+
+function install_topbar_html()
+{
+    return '<header class="install-topbar">' .
+        '<div class="install-topbar-inner">' .
+        '<a class="install-topbar-brand" href="https://cypht.org" target="_blank" rel="noopener noreferrer">' .
+        '<picture>' .
+        '<source srcset="modules/core/assets/images/logo.svg" media="(prefers-color-scheme: dark)">' .
+        '<img src="modules/core/assets/images/logo_dark.svg" alt="Cypht">' .
+        '</picture>' .
+        '</a>' .
+        '<nav class="install-topbar-links" aria-label="Installer help">' .
+        '<a href="https://www.cypht.org/install/" target="_blank" rel="noopener noreferrer">Docs</a>' .
+        '<a href="https://www.cypht.org/documentation/misc/help/" target="_blank" rel="noopener noreferrer">Help</a>' .
+        '</nav>' .
+        '</div>' .
+        '</header>';
+}
+
+function render_page($title, $body, $variant = 'info', $wrap_card = true)
+{
+    $frame_class = $wrap_card ? 'install-frame install-frame-status' : 'install-frame';
+    $content = $wrap_card
+        ? '<div class="install-body">' .
+        '<div class="status-card ' . htmlspecialchars($variant) . '">' .
+        '<span class="status-icon" aria-hidden="true">' . status_icon($variant) . '</span>' .
+        '<h1 class="status-title">' . htmlspecialchars($title) . '</h1>' .
+        '<div class="status-body">' . $body . '</div>' .
+        '</div></div>'
+        : $body;
+
+    $has_log_toggle = $wrap_card && strpos($body, 'status-log-toggle') !== false;
+
+    echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' .
+        '<link rel="icon" href="data:,">' .
+        '<title>' . htmlspecialchars($title) . '</title>' .
+        page_style() .
+        '</head><body>' .
+        '<div class="install-shell">' .
+        install_topbar_html() .
+        '<div class="' . $frame_class . '">' .
+        $content .
+        '</div></div>' .
+        ($wrap_card ? ($has_log_toggle ? status_log_script() : '') : step_script()) .
+        '</body></html>';
+}
+
+function page_style()
+{
     return <<<'CSS'
         <style>
             :root {
                 color-scheme: light dark;
-                --bg: #f4f5f7;
-                --card-bg: #fff;
-                --text: #1f2430;
+                --primary: #7fb441;
+                --primary-soft: color-mix(in srgb, var(--primary) 18%, var(--surface));
+                --primary-border: color-mix(in srgb, var(--primary) 72%, #4f7a28);
+                --bg: #fafafa;
+                --surface: #fafafa;
+                --text: #111827;
                 --muted: #6b7280;
-                --border: #d8dbe1;
-                --accent: #006363;
-                --accent-hover: #005555;
+                --border: #e5e7eb;
+                --line: #d1d5db;
+                --accent: #111827;
+                --accent-soft: #f3f4f6;
                 --accent-text: #fff;
                 --locked-border: #d97706;
                 --error-border: #dc2626;
                 --success-border: #16a34a;
+                --code-fg: #6d28d9;
+                --code-bg: color-mix(in srgb, #7c3aed 8%, var(--surface));
+                --code-border: color-mix(in srgb, #7c3aed 22%, var(--border));
+                --action-bg: color-mix(in srgb, var(--primary) 62%, #fff);
+                --action-fg: #fff;
+                --shell-max: 72rem;
+                --font: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
             }
             @media (prefers-color-scheme: dark) {
                 :root {
-                    --bg: #14161c;
-                    --card-bg: #1c1f28;
-                    --text: #e7e9ee;
-                    --muted: #9aa1b1;
-                    --border: #2c303b;
+                    --primary-border: #9ccc65;
+                    --bg: #1a1a1a;
+                    --surface: #1f1f1f;
+                    --text: #f5f5f5;
+                    --muted: #a3a3a3;
+                    --border: #2e2e2e;
+                    --line: #3a3a3a;
+                    --accent: #f5f5f5;
+                    --accent-soft: #262626;
+                    --accent-text: #0e0e0e;
+                    --locked-border: #f5b942;
+                    --error-border: #f07167;
+                    --success-border: #86c96a;
+                    --code-fg: #e4d4ff;
+                    --code-bg: color-mix(in srgb, #c4b5fd 16%, var(--surface));
+                    --code-border: color-mix(in srgb, #c4b5fd 42%, var(--border));
+                    --action-bg: color-mix(in srgb, var(--primary) 88%, #fff);
+                    --action-fg: #0f1a08;
+                }
+                #back-btn {
+                    background: var(--accent-soft);
+                    border-color: var(--line);
+                    color: var(--text);
+                }
+                #back-btn:hover {
+                    background: #303030;
+                    border-color: #525252;
+                }
+                #next-btn, #submit-btn, .status-link { border-color: var(--action-bg); }
+                #next-btn:hover, #submit-btn:hover, .status-link:hover {
+                    background: var(--primary-border);
+                    border-color: var(--primary-border);
+                    color: var(--action-fg);
                 }
             }
             * { box-sizing: border-box; }
+            [hidden] { display: none !important; }
             body {
                 margin: 0;
-                padding: 40px 16px;
+                min-height: 100vh;
                 background: var(--bg);
                 color: var(--text);
-                font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+                font: 17px/1.5 var(--font);
             }
-            .card {
-                max-width: 480px;
-                margin: 0 auto;
-                background: var(--card-bg);
-                border: 1px solid var(--border);
-                border-top: 4px solid var(--border);
-                border-radius: 8px;
-                padding: 28px 28px 24px;
-                box-shadow: 0 1px 3px rgba(0, 0, 0, .08);
-            }
-            .card.locked { border-top-color: var(--locked-border); }
-            .card.error { border-top-color: var(--error-border); }
-            .card.success { border-top-color: var(--success-border); }
-            ol.steps {
-                display: flex;
-                gap: 6px;
-                list-style: none;
-                margin: 0 0 20px;
-                padding: 0;
-            }
-            ol.steps li {
-                flex: 1;
-                height: 4px;
-                border-radius: 2px;
-                background: var(--border);
-            }
-            ol.steps li.active, ol.steps li.done { background: var(--accent); }
-            .step h2 {
-                font-size: 13px;
-                font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: .04em;
+            p {
+                margin: 0 0 0.85rem;
                 color: var(--muted);
-                margin: 0 0 4px;
             }
-            .nav {
-                display: flex;
-                gap: 10px;
+            button {
+                width: 100%;
                 margin-top: 20px;
-            }
-            .nav button { flex: 1; width: auto; margin-top: 0; }
-            #back-btn {
-                background: transparent;
-                color: var(--text);
-                border: 1px solid var(--border);
-            }
-            h1 { font-size: 19px; margin: 0 0 16px; }
-            p { margin: 0 0 12px; color: var(--muted); }
-            code {
-                background: var(--bg);
-                border: 1px solid var(--border);
-                border-radius: 4px;
-                padding: 1px 5px;
-                font-size: 13px;
-            }
-            pre {
-                background: var(--bg);
-                border: 1px solid var(--border);
-                border-radius: 6px;
-                padding: 12px;
-                font-size: 13px;
-                white-space: pre-wrap;
-                word-break: break-word;
-                max-height: 320px;
-                overflow-y: auto;
-            }
-            fieldset {
-                border: 1px solid var(--border);
-                border-radius: 6px;
-                margin: 0 0 16px;
-                padding: 4px 14px 14px;
-            }
-            legend {
-                font-size: 12px;
+                padding: 0.7rem 1rem;
+                font-size: 16px;
                 font-weight: 600;
-                text-transform: uppercase;
-                letter-spacing: .04em;
-                color: var(--muted);
-                padding: 0 4px;
+                color: var(--accent-text);
+                background: var(--accent);
+                border: none;
+                border-radius: 0.55rem;
+                cursor: pointer;
             }
-            label {
-                display: block;
-                font-size: 13px;
-                font-weight: 500;
-                margin-top: 10px;
-            }
-            ul { margin: 0 0 12px; padding-left: 20px; color: var(--muted); }
-            .hint { color: var(--muted); font-weight: 400; }
-            .hint::before { content: " \2014 "; }
-            .step-error {
-                color: var(--error-border);
-                font-size: 13px;
-                margin: 8px 0 0;
+            button:hover { opacity: 0.92; }
+            button:disabled {
+                opacity: 0.55;
+                cursor: wait;
             }
             input, select {
                 display: block;
                 width: 100%;
                 margin-top: 4px;
-                padding: 8px 10px;
-                font-size: 14px;
+                padding: 0.65rem 0.75rem;
+                font-size: 16px;
                 color: var(--text);
-                background: var(--card-bg);
-                border: 1px solid var(--border);
-                border-radius: 5px;
+                background: var(--surface);
+                border: 0.5px solid var(--border);
+                border-radius: 0.25rem;
             }
-            label.checkbox {
+            input:focus, select:focus {
+                outline: none;
+                border-color: color-mix(in srgb, var(--primary) 20%, var(--border));
+                box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--primary) 10%, transparent);
+            }
+            select {
+                appearance: none;
+                padding-right: 2rem;
+                cursor: pointer;
+                background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M4 6l4 4 4-4'/%3E%3C/svg%3E") right 0.65rem center / 0.9rem no-repeat;
+            }
+            .step.show-invalid input:invalid:not([type="checkbox"]):not([type="radio"]),
+            .step.show-invalid select:invalid { border-color: var(--error-border); }
+
+            .install-shell {
+                min-height: 100vh;
+                display: flex;
+                flex-direction: column;
+            }
+            .install-topbar { border-bottom: 0.5px solid var(--border); }
+            .install-topbar-inner {
                 display: flex;
                 align-items: center;
-                gap: 8px;
+                justify-content: space-between;
+                gap: 1rem;
+                max-width: var(--shell-max);
+                margin-inline: auto;
+                padding: 0.75rem 1.5rem;
             }
-            label.checkbox input {
-                display: inline-block;
-                width: auto;
-                margin-top: 0;
-                order: -1;
+            .install-topbar-brand {
+                display: inline-flex;
+                text-decoration: none;
             }
-            input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-            input:invalid:not(:placeholder-shown) { border-color: var(--error-border); }
-            button {
-                width: 100%;
-                margin-top: 20px;
-                padding: 10px;
-                font-size: 14px;
+            .install-topbar-brand img {
+                display: block;
+                height: 2.15rem;
+            }
+            .install-topbar-links {
+                display: flex;
+                gap: 1.15rem;
+            }
+            .install-topbar-links a {
+                color: var(--muted);
+                font-size: 0.9375rem;
+                font-weight: 500;
+                text-underline-offset: 0.12em;
+            }
+            .install-topbar-links a:hover, .status-log-toggle:hover {
+                color: var(--primary);
                 font-weight: 600;
-                color: var(--accent-text);
-                background: var(--accent);
+            }
+            .install-frame {
+                width: min(100%, var(--shell-max));
+                margin: auto;
+                padding: 0 1.25rem;
+                display: grid;
+                grid-template-columns: minmax(13rem, 15.5rem) minmax(0, 1fr);
+                height: 80dvh;
+            }
+            .install-frame-status {
+                grid-template-columns: 1fr;
+                max-width: 52rem;
+                align-items: center;
+                justify-items: center;
+            }
+            .install-sidebar {
+                display: flex;
+                flex-direction: column;
+                gap: 1.75rem;
+                min-height: 0;
+                height: 100%;
+                overflow-y: auto;
+            }
+            .sidebar-intro {
+                display: flex;
+                flex-direction: column;
+                gap: 0.35rem;
+                padding-bottom: 1.15rem;
+                border-bottom: 0.5px solid var(--border);
+            }
+            .sidebar-intro-title {
+                margin: 0;
+                font-size: 1.0625rem;
+                font-weight: 650;
+                letter-spacing: -0.02em;
+                line-height: 1.25;
+            }
+            .sidebar-intro-desc {
+                margin: 0;
+                font-size: 0.875rem;
+                line-height: 1.45;
+                color: var(--muted);
+            }
+            .install-body {
+                min-width: 0;
+                min-height: 0;
+                height: 100%;
+                overflow-y: auto;
+                display: flex;
+            }
+            .install-frame-status .install-body {
+                align-items: center;
+                justify-content: center;
+                width: 100%;
+            }
+            #install-form {
+                width: min(100%, 28rem);
+                height: 100%;
+                display: flex;
+                flex-direction: column;
+                margin: 0 auto;
+            }
+
+            ol.steps {
+                list-style: none;
+                margin: 0;
+                padding: 0.25rem;
+                display: flex;
+                flex-direction: column;
+            }
+            ol.steps li {
+                display: grid;
+                grid-template-columns: 2rem 1fr;
+                column-gap: 0.85rem;
+                align-items: start;
+                position: relative;
+                padding-bottom: 1.35rem;
+            }
+            ol.steps li:has(+ li:not([hidden]))::before {
+                content: "";
+                position: absolute;
+                left: 0.95rem;
+                top: 2rem;
+                bottom: 0.15rem;
+                width: 0.5px;
+                background: var(--line);
+            }
+            ol.steps li.done:has(+ li:not([hidden]))::before { background: var(--primary); }
+            .step-marker {
+                grid-row: 1 / span 2;
+                width: 2rem;
+                height: 2rem;
+                border-radius: 0.25rem;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                position: relative;
+                z-index: 1;
+                background: var(--accent-soft);
+                color: var(--muted);
+                border: 0.5px solid var(--border);
+            }
+            ol.steps li.active .step-marker {
+                background: color-mix(in srgb, var(--primary) 20%, transparent);
+                border-color: var(--primary);
+                color: var(--primary);
+            }
+            ol.steps li.done .step-marker {
+                background: color-mix(in srgb, var(--primary) 18%, var(--surface));
+                border-color: var(--primary);
+                color: var(--primary);
+            }
+            ol.steps li.done .step-icon { display: none; }
+            ol.steps li.done .step-marker::after {
+                content: "";
+                width: 0.95rem;
+                height: 0.95rem;
+                background: var(--primary);
+                -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+                mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none'%3E%3Cpath stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+            }
+            .step-icon {
+                display: inline-flex;
+                width: 1.25rem;
+                height: 1.25rem;
+                opacity: 0.75;
+            }
+            ol.steps li.active .step-icon {
+                color: var(--primary);
+                opacity: 1;
+            }
+            .step-title {
+                grid-column: 2;
+                margin: 0;
+                padding-top: 0.15rem;
+                font-size: 0.9375rem;
+                font-weight: 600;
+            }
+            .step-desc {
+                grid-column: 2;
+                font-size: 0.875rem;
+                color: var(--muted);
+            }
+            ol.steps li:not(.active):not(.done) .step-title,
+            ol.steps li:not(.active):not(.done) .step-desc {
+                color: var(--muted);
+                opacity: 0.75;
+            }
+
+            .step-top {
+                position: sticky;
+                top: 0;
+                z-index: 3;
+                display: flex;
+                flex-direction: column;
+                gap: 0.75rem;
+                margin-bottom: 1.25rem;
+                padding-bottom: 0.85rem;
+                border-bottom: 0.5px solid var(--border);
+                background: var(--bg);
+            }
+            .step-heading h2 {
+                margin: 0 0 0.5rem;
+                font-size: 1.45rem;
+                font-weight: 650;
+                letter-spacing: -0.02em;
+                line-height: 1.25;
+                color: var(--text);
+            }
+            .step-lead {
+                margin: 0;
+                width: 90%;
+                font-size: 0.9375rem;
+                color: var(--muted);
+            }
+            .step-error {
+                display: flex;
+                align-items: flex-start;
+                gap: 0.65rem;
+                width: 100%;
+                box-sizing: border-box;
+                margin: 0;
+                padding: 0.75rem 0.85rem;
+                border: 0.5px solid color-mix(in srgb, var(--error-border) 35%, var(--border));
+                border-radius: 0.25rem;
+                background: color-mix(in srgb, var(--error-border) 10%, var(--surface));
+                color: var(--text);
+                text-align: left;
+            }
+            .step-error-icon {
+                flex: none;
+                display: inline-flex;
+                width: 1.15rem;
+                height: 1.15rem;
+                margin-top: 0.1rem;
+                color: var(--error-border);
+            }
+            .step-error-icon svg {
+                width: 100%;
+                height: 100%;
+                display: block;
+            }
+            .step-error-copy {
+                min-width: 0;
+                flex: 1 1 auto;
+                display: grid;
+                gap: 0.2rem;
+            }
+            .step-error-title {
+                margin: 0;
+                font-size: 0.9375rem;
+                font-weight: 650;
+                color: var(--error-border);
+            }
+            .step-error-summary {
+                margin: 0;
+                font-size: 0.9375rem;
+                line-height: 1.45;
+                color: var(--text);
+            }
+            .step-error-detail {
+                margin: 0.15rem 0 0;
+                font-size: 0.84rem;
+                line-height: 1.4;
+                color: var(--muted);
+                word-break: break-word;
+                font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            }
+            .step-error-close {
+                flex: none;
+                appearance: none;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 1.5rem;
+                min-width: 1.5rem;
+                height: 1.5rem;
+                margin: -0.15rem -0.2rem 0 0;
+                padding: 0;
                 border: none;
-                border-radius: 6px;
+                border-radius: 0.25rem;
+                background: transparent;
+                color: var(--muted);
+                font-size: 0;
+                font-weight: 500;
+                box-shadow: none;
                 cursor: pointer;
             }
-            button:hover { background: var(--accent-hover); }
-            #back-btn:hover { background: var(--bg); }
+            .step-error-close svg {
+                width: 0.95rem;
+                height: 0.95rem;
+                display: block;
+            }
+            .step-error-close:hover {
+                opacity: 1;
+                color: var(--text);
+                background: color-mix(in srgb, var(--error-border) 12%, transparent);
+            }
+            .step-fields, .auth-fields, .field-group, .field-group-body {
+                display: grid;
+                gap: 1rem;
+                width: 100%;
+                min-width: 0;
+            }
+            .auth-fields { gap: 1.75rem; }
+            .field-group {
+                gap: 1.35rem;
+                margin-bottom: 1rem;
+            }
+            .field-group-header {
+                display: grid;
+                grid-template-columns: 1.25rem 1fr;
+                column-gap: 0.65rem;
+                row-gap: 0.15rem;
+                align-items: start;
+            }
+            .field-group-icon, .step-icon, .choice-icon { color: var(--muted); }
+            .field-group-icon {
+                grid-row: 1 / span 2;
+                display: inline-flex;
+                width: 1.25rem;
+                height: 1.25rem;
+                margin-top: 0.1rem;
+            }
+            .field-group-title {
+                margin: 0;
+                font-size: 0.95rem;
+                font-weight: 600;
+                line-height: 1.3;
+            }
+            .field-group-desc {
+                font-size: 0.875rem;
+                color: var(--muted);
+                line-height: 1.35;
+            }
+            .field-group-body {
+                position: relative;
+                box-sizing: border-box;
+                padding-left: 1.9rem;
+            }
+            .field-group-body::before {
+                content: "";
+                position: absolute;
+                left: 0.6rem;
+                top: 0;
+                bottom: 0;
+                width: 0.5px;
+                background: var(--line);
+            }
+            .field-group-body > * { min-width: 0; }
+            .field-row {
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 7rem);
+                gap: 0.75rem;
+                align-items: start;
+            }
+            .field-row-host { grid-template-columns: minmax(7.5rem, 9rem) minmax(0, 1fr); }
+            .step-icon svg, .choice-icon svg, .field-group-icon svg {
+                width: 100%;
+                height: 100%;
+                display: block;
+            }
+
+            .choice-group {
+                border: 0;
+                padding: 0;
+                margin: 0.85rem 0 1rem;
+            }
+            .choice-group legend {
+                margin: 0 0 0.45rem;
+                padding: 0;
+                font-size: 0.95rem;
+                font-weight: 600;
+                line-height: 1.3;
+            }
+            .choice-grid {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.75rem;
+            }
+            .choice-card {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                gap: 0.45rem;
+                margin: 0;
+                padding: 0.4rem 0.6rem;
+                background: var(--accent-soft);
+                border: 0.5px solid var(--border);
+                border-radius: 0.25rem;
+                cursor: pointer;
+            }
+            .choice-card input {
+                appearance: none;
+                flex: none;
+                width: 0.7rem;
+                height: 0.7rem;
+                margin: 0;
+                padding: 0;
+                border: 1.5px solid var(--line);
+                border-radius: 999px;
+                background: var(--surface);
+                cursor: pointer;
+            }
+            .choice-card input:checked, .field-label.checkbox input:checked {
+                border-color: var(--primary);
+                background: var(--primary);
+                box-shadow: inset 0 0 0 2px var(--surface);
+            }
+            .choice-card input:focus { outline: none; }
+            .choice-card.is-selected {
+                border-color: var(--primary);
+                background: var(--primary-soft);
+            }
+            .choice-card.is-selected .choice-icon { color: var(--primary-border); }
+            .choice-icon {
+                display: inline-flex;
+                flex: none;
+                width: 1.15rem;
+                height: 1.15rem;
+                color: var(--text);
+            }
+            .choice-label {
+                font-size: 0.9375rem;
+                font-weight: 500;
+            }
+            .choice-card:not(.is-selected) .choice-label,
+            .choice-card:not(.is-selected) .choice-icon { opacity: 0.72; }
+
+            .field-label {
+                display: block;
+                margin: 0;
+                font-size: 0.9375rem;
+                font-weight: 500;
+                color: var(--text);
+            }
+            .field-label-line {
+                display: flex;
+                align-items: center;
+                gap: 0.45rem;
+            }
+            .req {
+                color: var(--error-border);
+                font-weight: 600;
+                line-height: 1;
+            }
+            .hint {
+                display: inline-flex;
+                align-items: center;
+                gap: 0.45rem;
+                color: var(--muted);
+                font-weight: 400;
+            }
+            .field-label-line .hint { padding-left: 0; }
+            .hint::before {
+                content: "";
+                width: 1px;
+                height: 0.85em;
+                background: var(--line);
+            }
+            .field-label.checkbox {
+                display: inline-flex;
+                align-items: flex-start;
+                width: fit-content;
+                gap: 0.5rem;
+                cursor: pointer;
+            }
+            .field-label.checkbox .field-label-text { line-height: 1.5; }
+            .field-label.checkbox input {
+                appearance: none;
+                flex: none;
+                width: 0.95rem;
+                height: 0.95rem;
+                margin: 0.15rem 0 0;
+                padding: 0;
+                border: 1.5px solid var(--line);
+                border-radius: 0.2rem;
+                background: var(--surface);
+                cursor: pointer;
+                order: -1;
+            }
+
+            .nav {
+                display: flex;
+                justify-content: space-between;
+                gap: 0.75rem;
+                margin-top: 1.75rem;
+            }
+            .nav button {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                flex: 0 0 auto;
+                width: auto;
+                height: 2.25rem;
+                margin: 0;
+                padding: 0 1.05rem;
+                font-size: 1rem;
+                line-height: 1;
+                border-radius: 0.4rem;
+                box-shadow: 0 1px 2px rgba(17, 24, 39, 0.06);
+            }
+            .nav.nav-single button:not([hidden]) {
+                flex: 1 1 100%;
+                width: 100%;
+                margin-left: 0;
+            }
+            .nav button:hover { opacity: 1; }
+            #back-btn {
+                background: var(--surface);
+                color: var(--text);
+                border: 1px solid var(--border);
+            }
+            #back-btn:hover {
+                background: var(--accent-soft);
+                border-color: color-mix(in srgb, var(--border) 70%, var(--text));
+            }
+            #next-btn, #submit-btn, .status-link {
+                color: var(--action-fg);
+                background: var(--action-bg);
+                border: 1px solid var(--primary);
+            }
+            #next-btn, #submit-btn {
+                margin-left: auto;
+                border-radius: 0.25rem;
+                box-shadow: none;
+            }
+            #next-btn:hover, #submit-btn:hover, .status-link:hover { background: var(--primary); }
+
+            .status-card {
+                --tone: var(--muted);
+                width: 100%;
+                max-width: 26rem;
+                min-height: 19rem;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                text-align: center;
+                gap: 0.65rem;
+                padding: 1.5rem 1.25rem;
+                background: transparent;
+            }
+            .status-card.error { max-width: 28rem; }
+            .status-card.locked { --tone: var(--locked-border); }
+            .status-card.error { --tone: var(--error-border); }
+            .status-card.success { --tone: var(--success-border); }
+            .status-icon {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 3.5rem;
+                height: 3.5rem;
+                margin-bottom: 0.35rem;
+                border-radius: 999px;
+                color: var(--tone);
+                background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+            }
+            .status-icon svg {
+                width: 1.85rem;
+                height: 1.85rem;
+                display: block;
+            }
+            .status-title {
+                margin: 0;
+                font-size: 1.125rem;
+                font-weight: 650;
+                letter-spacing: -0.02em;
+                line-height: 1.25;
+                color: var(--text);
+            }
+            .status-body {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                width: 100%;
+                gap: 1.25rem;
+                margin-top: 0.75rem;
+                color: var(--muted);
+                font-size: 0.9375rem;
+                line-height: 1.55;
+            }
+            .status-body p {
+                margin: 0;
+                color: inherit;
+            }
+            .status-body ul {
+                margin: 0.35rem 0 0.55rem;
+                padding-left: 1.15rem;
+                text-align: left;
+                display: inline-block;
+            }
+            .status-body code {
+                display: inline-block;
+                padding: 0.1rem 0.4rem;
+                border-radius: 0.25rem;
+                border: 0.5px solid var(--code-border);
+                background: var(--code-bg);
+                color: var(--code-fg);
+                font-size: 0.84em;
+                font-weight: 600;
+                line-height: 1.35;
+            }
+            .status-log-toggle {
+                appearance: none;
+                align-self: flex-end;
+                border: 0;
+                background: none;
+                color: var(--muted);
+                font: inherit;
+                font-size: 0.9375rem;
+                font-weight: 500;
+                padding: 0;
+                cursor: pointer;
+                text-decoration: underline;
+                text-underline-offset: 0.12em;
+            }
+            .status-link {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: auto;
+                margin-top: 0.25rem;
+                padding: 0.55rem 1rem;
+                border-radius: 0.25rem;
+                font-size: 1rem;
+                text-decoration: none;
+            }
+            .status-token-form {
+                display: grid;
+                width: 100%;
+                max-width: 22rem;
+                margin: 0.35rem auto 0;
+                text-align: left;
+            }
+            .status-token-row {
+                display: flex;
+                align-items: stretch;
+                gap: 0.5rem;
+            }
+            .status-token-form input {
+                flex: 1;
+                min-width: 0;
+                margin-top: 0;
+                font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+                font-size: 0.95rem;
+            }
+            .status-token-submit {
+                flex: none;
+                width: 2.65rem;
+                margin: 0;
+                padding: 0;
+            }
+            .status-token-submit svg {
+                width: 1.1rem;
+                height: 1.1rem;
+                display: block;
+            }
+            .status-body pre, .status-log {
+                box-sizing: border-box;
+                width: 100%;
+                margin: 0;
+                padding: 1rem 1.15rem;
+                text-align: left;
+                overflow: auto;
+                white-space: pre-wrap;
+                word-break: break-word;
+                max-height: 20rem;
+                border: 0.5px solid var(--border);
+                border-radius: 0.25rem;
+                background: color-mix(in srgb, var(--text) 3%, var(--surface));
+                font-size: 0.875rem;
+                line-height: 1.5;
+            }
+
+            @media (max-width: 1024px) {
+                .install-sidebar { display: none; }
+                .install-frame { grid-template-columns: 1fr; }
+            }
+            @media (max-width: 860px) {
+                .install-topbar-inner { padding: 0.85rem 1rem; }
+                .install-frame {
+                    height: auto;
+                    padding: 1.35rem 1.15rem 1.5rem;
+                }
+                .install-body {
+                    height: auto;
+                    overflow: visible;
+                }
+                .choice-grid {
+                    display: grid;
+                    grid-template-columns: repeat(3, minmax(0, 1fr));
+                    gap: 0.5rem;
+                }
+                .choice-card {
+                    flex-direction: column;
+                    justify-content: center;
+                    text-align: center;
+                    gap: 0.4rem;
+                    padding: 0.75rem 0.4rem 0.65rem;
+                    min-height: 4.75rem;
+                }
+                .choice-card input {
+                    position: absolute;
+                    top: 0.4rem;
+                    right: 0.4rem;
+                }
+                .choice-icon {
+                    width: 1.35rem;
+                    height: 1.35rem;
+                }
+                .choice-label {
+                    font-size: 0.84rem;
+                    line-height: 1.25;
+                    text-wrap: balance;
+                }
+            }
         </style>
         CSS;
 }
