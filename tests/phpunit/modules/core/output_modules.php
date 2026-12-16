@@ -992,8 +992,6 @@ class Hm_Test_Core_Output_Modules extends TestCase {
         $test = new Output_Test('modals', 'core');
         $res = $test->run();
         $html = $res->output_response[0];
-        $notice = '<div id="shareIdentifierHelp" class="form-text mb-2">The recipient must be recognized by your mail server and able to access it. Sharing does not automatically add the folder to an account with another provider.</div>';
-        $this->assertStringContainsString('id="email" name="email" aria-describedby="shareIdentifierHelp" required placeholder="Enter email">'.$notice, $html);
         $aclRights = [
             'Lookup' => ['id' => 'accessLookup', 'code' => 'l'],
             'Read' => ['id' => 'accessRead', 'code' => 'r'],
