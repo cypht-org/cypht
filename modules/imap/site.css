@@ -684,13 +684,21 @@
   }
 }
 .conversation_list {
+  --conv-av: 36px;
+  --conv-gap: .75rem;
   --conv-selected: rgba(var(--bs-body-color-rgb), .1);
   --conv-selected: color-mix(in srgb, var(--bs-link-color) 14%, transparent);
 }
 .conversation_list .content_title {
-  min-height: 4rem;
+  min-height: 3.25rem;
   letter-spacing: normal;
   border: 0;
+}
+body:not(.mobile) > .cypht-layout .conversation_list .content_title {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: var(--bs-body-bg);
 }
 .conversation_list[data-conversation-selecting] .list_controls.no_mobile,
 .conversation_list[data-conversation-selecting] .conversation_row_avatar + .conversation_row_avatar {
@@ -936,6 +944,9 @@
 .conversation_list .message_table > thead {
   display: none;
 }
+.conversation_list .message_table {
+  container: conversation-list / inline-size;
+}
 .conversation_list .message_table_body > .inline_msg {
   display: block;
 }
@@ -949,16 +960,20 @@
   grid-template-areas: "avatar people source . date" "avatar subject subject subject status" "avatar files files files files";
   column-gap: var(--conv-gap);
   align-items: center;
-  padding: .7rem .75rem .7rem 1.25rem;
-  border-radius: .875rem;
+  padding: .5rem .75rem .5rem 1.25rem;
+  box-shadow: inset 0 -1px rgba(var(--bs-body-color-rgb), .08);
+  font-size: .875rem;
   transition: background-color .15s ease;
 }
 .conversation_list .message_table_body > tr[data-conversation-role="member"] {
   display: none !important;
 }
+.conversation_list .message_table_body > tr:not(.inline_msg, [data-conversation-unread]) {
+  background: rgba(var(--bs-body-color-rgb), .025);
+}
 .conversation_list .message_table_body > tr:not(.inline_msg):hover,
-.conversation_list .message_table_body > tr.hl {
-  background: var(--bs-tertiary-bg);
+.conversation_list .message_table_body > tr.hl:not(.inline_msg) {
+  background: rgba(var(--bs-body-color-rgb), .07);
 }
 .conversation_list .message_table_body > tr[data-conversation-selected]:not(.inline_msg) {
   background: var(--conv-selected);
@@ -968,14 +983,14 @@
   outline-offset: -2px;
 }
 .conversation_list tr[data-conversation-group] {
-  margin-top: 2.5rem;
+  margin-top: 2rem;
 }
 .conversation_list tr[data-conversation-group]::before {
   content: attr(data-conversation-group);
   position: absolute;
   bottom: calc(100% + .25rem);
-  left: .75rem;
-  font-size: .75rem;
+  left: 1.25rem;
+  font-size: .6875rem;
   font-weight: 600;
   letter-spacing: .05em;
   text-transform: uppercase;
@@ -1114,6 +1129,17 @@
 .conversation_list .conversation_row_status {
   grid-area: status;
 }
+.conversation_list tr:not(.inline_msg) > .conversation_row_flagging {
+  grid-area: flag;
+  position: relative;
+  z-index: 2;
+  display: none;
+}
+.conversation_list .conversation_row_flagging .conversation_row_btn {
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: .875rem;
+}
 .conversation_list .conversation_row_meta {
   display: flex;
   align-items: center;
@@ -1128,7 +1154,7 @@
 }
 .conversation_list .conversation_row_dot {
   position: absolute;
-  top: calc(.7rem + var(--conv-av) / 2 - 4px);
+  top: calc(.5rem + var(--conv-av) / 2 - 4px);
   left: .4rem;
   width: 8px;
   height: 8px;
@@ -1139,7 +1165,7 @@
   grid-area: subject;
   contain: inline-size;
   padding: 0 !important;
-  font-size: .9375rem;
+  font-size: inherit;
   font-weight: 400;
 }
 .conversation_list tr:not(.inline_msg) .subject > div {
@@ -1159,7 +1185,6 @@
   content: "";
   position: absolute;
   inset: 0;
-  border-radius: .875rem;
 }
 .conversation_list tr:not(.inline_msg) .subject a:focus-visible {
   outline: none;
@@ -1280,6 +1305,42 @@
     visibility: hidden;
   }
 }
+@container conversation-list (min-width: 720px) {
+  .conversation_list .message_table_body > tr:not(.inline_msg) {
+    --conv-av: 28px;
+    grid-template-columns: var(--conv-av) 1.5rem 12rem minmax(0, 1fr) max-content 4.5rem;
+    grid-template-rows: minmax(var(--conv-av), auto) auto;
+    grid-template-areas: "avatar flag people subject status date" "avatar . . files files files";
+    padding-block: .375rem;
+  }
+  .conversation_list.conversation_list_combined .message_table_body > tr:not(.inline_msg) {
+    grid-template-columns: var(--conv-av) 1.5rem 12rem 6rem minmax(0, 1fr) max-content 4.5rem;
+    grid-template-areas: "avatar flag people source subject status date" "avatar . . . files files files";
+  }
+  .conversation_list .conversation_row_avatar + .conversation_row_avatar {
+    display: none;
+  }
+  .conversation_list.conversation_list_combined tr:not(.inline_msg) .source {
+    justify-self: start;
+    max-width: 100%;
+  }
+  .conversation_list tr:not(.inline_msg) > .conversation_row_flagging {
+    display: block;
+  }
+  .conversation_list .conversation_row_status .conversation_row_flag,
+  .conversation_list .conversation_row_actions :is([data-row-action="flag"], [data-row-action="unflag"]) {
+    display: none;
+  }
+  .conversation_list .conversation_row_dot {
+    top: calc(.375rem + 10px);
+  }
+  .conversation_list .conversation_row_chips.download_link {
+    margin: 0 0 .25rem;
+  }
+  .conversation_list .conversation_row_actions {
+    top: .25rem;
+  }
+}
 .conversation_list .pagination {
   justify-content: flex-end;
   font-size: .8125rem;
@@ -1292,9 +1353,6 @@
   color: var(--bs-secondary-color);
 }
 @media (max-width: 575.98px) {
-  .conversation_list {
-    --conv-gap: .75rem;
-  }
   .mobile .conversation_list #list_controls_menu.show,
   .mobile .conversation_list #list_controls_menu.show form {
     flex-wrap: wrap;
@@ -1323,7 +1381,7 @@
     margin-inline-start: auto;
   }
   .conversation_list .message_table_body > tr:not(.inline_msg) {
-    padding: .7rem .5rem .7rem 1rem;
+    padding: .5rem .5rem .5rem 1rem;
   }
   .conversation_list .message_table_body > tr:not(.inline_msg) {
     grid-template-areas: "avatar people source . date" "avatar subject subject subject subject" "avatar files files files files";

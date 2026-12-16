@@ -100,17 +100,9 @@ function conversationDate(time) {
     const lang = document.documentElement.lang || undefined;
     const midnight = new Date().setHours(0, 0, 0, 0);
     const day = new Date(time).setHours(0, 0, 0, 0);
-    const days = Math.round((midnight - day) / 86400000);
     const date = new Date(time);
-    const clock = date.toLocaleTimeString(lang, {hour: '2-digit', minute: '2-digit'});
-    if (days === 0) {
-        return clock;
-    }
-    if (days < 0) {
-        return date.toLocaleDateString(lang, {day: 'numeric', month: 'short'}) + ' ' + clock;
-    }
-    if (days < 7) {
-        return date.toLocaleDateString(lang, {weekday: 'short'}) + ' ' + clock;
+    if (day === midnight) {
+        return date.toLocaleTimeString(lang, {hour: '2-digit', minute: '2-digit'});
     }
     const year = date.getFullYear() === new Date().getFullYear() ? undefined : 'numeric';
     return date.toLocaleDateString(lang, {day: 'numeric', month: 'short', year});
@@ -239,6 +231,19 @@ function conversationActions(members) {
     return cell;
 }
 
+function conversationFlag(members) {
+    const cell = conversationElement('td', 'conversation_cell conversation_row_flagging');
+    const flagged = members.some(row => row.classList.contains('flagged'));
+    const button = conversationElement('button', 'conversation_row_btn');
+    button.type = 'button';
+    button.title = hm_trans(flagged ? 'Unflag' : 'Flag');
+    button.setAttribute('aria-label', button.title);
+    button.dataset.rowAction = flagged ? 'unflag' : 'flag';
+    button.append(conversationElement('i', `bi bi-${conversationRowActions[button.dataset.rowAction]}`));
+    cell.append(button);
+    return cell;
+}
+
 function resetConversationRow(row) {
     row.querySelectorAll('.conversation_cell').forEach(cell => cell.remove());
     ['conversation', 'conversationRole', 'conversationGroup', 'conversationUnread', 'conversationSelected'].forEach(key => delete row.dataset[key]);
@@ -282,7 +287,7 @@ function renderConversation(members, index) {
         }
     }
     const files = conversationFiles(ordered);
-    lead.append(conversationAvatars(ordered, lead), people, conversationTime(conversationRowTime(lead)), conversationStatus(members, files));
+    lead.append(conversationAvatars(ordered, lead), conversationFlag(members), people, conversationTime(conversationRowTime(lead)), conversationStatus(members, files));
     if (files.length) {
         lead.append(conversationAttachments(files));
     }
