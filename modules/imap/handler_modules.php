@@ -1884,7 +1884,7 @@ class Hm_Handler_load_imap_folders_permissions extends Hm_Handler_Module {
             $server = Hm_IMAP_List::dump($form['imap_server_id'], true);
             $cache = Hm_IMAP_List::get_cache($this->cache, $form['imap_server_id']);
 
-            $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass']);
+            $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass'])->get_connection();
             $permissions = $imap->get_acl($form['imap_folder']);
             $this->out('imap_folders_permissions', $permissions);
         }
@@ -1908,7 +1908,7 @@ class Hm_Handler_set_acl_to_imap_folders extends Hm_Handler_Module {
             $server = Hm_IMAP_List::dump($form['imap_server_id'], true);
             $cache = Hm_IMAP_List::get_cache($this->cache, $form['imap_server_id']);
 
-            $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass']);
+            $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass'])->get_connection();
             if($form['action'] === 'add') {
                 $response = $imap->set_acl($form['imap_folder'], $form['identifier'], $form['permissions']);
             } else {
