@@ -99,7 +99,7 @@ class Hm_JMAP {
                 return array($type => $name);
             }
             elseif ($vals['role']) {
-                $res[$type] = $name;
+                $res[mb_strtolower($vals['role'])] = $name;
             }
         }
         return $res;
@@ -334,9 +334,9 @@ class Hm_JMAP {
     public function get_mailbox_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false) {
         $this->select_mailbox($mailbox);
         $mailbox_id = $this->folder_name_to_id($mailbox);
-        $filter = array('inMailbox' => $mailbox_id);
+        $filter = $this->flag_filter($filter) + array('inMailbox' => $mailbox_id);
         if ($keyword) {
-            $filter['hasKeyword'] = $keyword;
+            $filter['text'] = $keyword;
         }
         $methods = array(
             array(
@@ -583,21 +583,51 @@ class Hm_JMAP {
      */
     public function get_message_list($uids) {
         $result = array();
-        $body = array('size');
-        $flds = array('receivedAt', 'sender', 'replyTo', 'sentAt',
-            'hasAttachment', 'size', 'keywords', 'id', 'subject', 'from', 'to', 'messageId');
-        $methods = array(array(
-            'Email/get',
-            array(
-                'accountId' => $this->account_id,
-                'ids' => $uids,
-                'properties' => $flds,
-                'bodyProperties' => $body
-            ),
-            'gml'
-        ));
+        if (empty($uids)) {
+            return $result;
+        }
+        $methods = array($this->message_list_method(array('ids' => array_values($uids))));
         foreach ($this->send_and_parse($methods, array(0, 1, 'list'), array()) as $msg) {
-            $result[] = $this->normalize_headers($msg);
+            $result[$msg['id']] = $this->normalize_headers($msg);
+        }
+        return $result;
+    }
+
+    /**
+     * Get the messages of the thread a message belongs to, except the ones in Trash and Junk
+     * @param string $uid message uid
+     * @param string $mailbox mailbox of the message
+     * @return array list of messages with a folder key
+     */
+    public function get_conversation($uid, $mailbox) {
+        $methods = array(
+            array('Email/get', array(
+                'accountId' => $this->account_id,
+                'ids' => array($uid),
+                'properties' => array('threadId')
+            ), 'gce'),
+            array('Thread/get', array(
+                'accountId' => $this->account_id,
+                '#ids' => array('resultOf' => 'gce', 'name' => 'Email/get', 'path' => '/list/*/threadId')
+            ), 'gct'),
+            $this->message_list_method(
+                array('#ids' => array('resultOf' => 'gct', 'name' => 'Thread/get', 'path' => '/list/*/emailIds')),
+                array('mailboxIds')
+            )
+        );
+        $mailbox_id = $this->folder_name_to_id($mailbox);
+        $folders = array();
+        foreach ($this->folder_list as $name => $folder) {
+            if ($folder['id'] === $mailbox_id || !in_array(mb_strtolower((string) $folder['role']), array('trash', 'junk'), true)) {
+                $folders[$folder['id']] = $name;
+            }
+        }
+        $result = array();
+        foreach ($this->send_and_parse($methods, array(2, 1, 'list'), array()) as $msg) {
+            $names = array_intersect_key($folders, array_filter($msg['mailboxIds'] ?? array()));
+            if ($names) {
+                $result[] = array_merge($this->normalize_headers($msg), array('folder' => $names[$mailbox_id] ?? reset($names)));
+            }
         }
         return $result;
     }
@@ -667,13 +697,7 @@ class Hm_JMAP {
      */
     public function search($target='ALL', $uids=false, $terms=array(), $esearch=array(), $exclude_deleted=true, $exclude_auto_bcc=true, $only_auto_bcc=false) {
         $mailbox_id = $this->folder_name_to_id($this->selected_mailbox['detail']['name']);
-        $filter = array('inMailbox' => $mailbox_id);
-        if ($target == 'UNSEEN') {
-            $filter['notKeyword'] = '$seen';
-        }
-        elseif ($target == 'FLAGGED') {
-            $filter['hasKeyword'] = '$flagged';
-        }
+        $filter = $this->flag_filter($target) + array('inMailbox' => $mailbox_id);
         if ($converted_terms = $this->process_imap_search_terms($terms)) {
             $filter = $converted_terms + $filter;
         }
@@ -910,8 +934,37 @@ class Hm_JMAP {
             'subtype' => explode('/', $part['type'])[1],
             'blob_id' => array_key_exists('blobId', $part) ? $part['blobId'] : false,
             'size' => $part['size'],
-            'attributes' => array('charset' => $part['charset'])
+            'attributes' => array('charset' => $part['charset']),
+            'disposition' => empty($part['disposition']) ? false : array($part['disposition'] => array()),
+            'id' => $part['cid'] ?? false
         );
+    }
+
+    /**
+     * Build the JMAP method used to get the details of a message list
+     * @param array $ids ids argument, as a list or a back reference
+     * @param array $properties additional properties
+     * @return array
+     */
+    private function message_list_method($ids, $properties=array()) {
+        return array(
+            'Email/get',
+            array_merge(array('accountId' => $this->account_id), $ids, array(
+                'properties' => array_merge(array('receivedAt', 'sender', 'replyTo', 'sentAt', 'hasAttachment',
+                    'size', 'keywords', 'id', 'subject', 'from', 'to', 'messageId', 'inReplyTo', 'references',
+                    'preview', 'bodyStructure'), $properties)
+            )),
+            'gml'
+        );
+    }
+
+    /**
+     * Format a list of message ids like an IMAP header
+     * @param array|null $ids JMAP message ids, without angle brackets
+     * @return string
+     */
+    private function format_message_ids($ids) {
+        return implode(' ', array_map(function ($id) { return '<'.$id.'>'; }, $ids ?: array()));
     }
 
     /**
@@ -920,7 +973,7 @@ class Hm_JMAP {
      * @return array
      */
     private function normalize_headers($msg) {
-        return array(
+        $res = array(
             'uid' => $msg['id'],
             'flags' => $this->keywords_to_flags($msg['keywords']),
             'internal_date' => $msg['receivedAt'],
@@ -934,10 +987,20 @@ class Hm_JMAP {
             'charset' => '',
             'x-priority' => '',
             'type' => 'jmap',
-            'references' => '',
-            'message_id' => (is_array($msg['messageId']) ? implode(' ', $msg['messageId']) : ''),
+            'references' => $this->format_message_ids($msg['references'] ?? null),
+            'in_reply_to' => $this->format_message_ids($msg['inReplyTo'] ?? null),
+            'message_id' => $this->format_message_ids($msg['messageId'] ?? null),
+            'preview_msg' => $msg['preview'] ?? '',
             'x_auto_bcc' => ''
         );
+        if (!empty($msg['bodyStructure'])) {
+            $this->msg_part_id = 0;
+            $attachments = conversation_attachments($this->parse_bodystructure_response($msg['bodyStructure']), $msg['id'], false);
+            if ($attachments) {
+                $res['attachments'] = $attachments;
+            }
+        }
+        return $res;
     }
 
     /**
@@ -995,7 +1058,7 @@ class Hm_JMAP {
     private function combine_addresses($addrs) {
         $res = array();
         foreach ($addrs as $addr) {
-            $res[] = implode(' ', $addr);
+            $res[] = empty($addr['name']) ? $addr['email'] : sprintf('"%s" <%s>', str_replace('"', '', $addr['name']), $addr['email']);
         }
         return implode(', ', $res);
     }
@@ -1272,6 +1335,23 @@ class Hm_JMAP {
      */
     private function reset_folders() {
         $this->folder_list = $this->parse_imap_folders($this->get_folder_list());
+    }
+
+    /**
+     * Convert an IMAP flag filter to JMAP
+     * @param string $flag IMAP flag filter
+     * @return array
+     */
+    private function flag_filter($flag) {
+        $filters = array(
+            'SEEN' => array('hasKeyword' => '$seen'),
+            'UNSEEN' => array('notKeyword' => '$seen'),
+            'FLAGGED' => array('hasKeyword' => '$flagged'),
+            'UNFLAGGED' => array('notKeyword' => '$flagged'),
+            'ANSWERED' => array('hasKeyword' => '$answered'),
+            'UNANSWERED' => array('notKeyword' => '$answered')
+        );
+        return $filters[is_string($flag) ? $flag : ''] ?? array();
     }
 
     /**

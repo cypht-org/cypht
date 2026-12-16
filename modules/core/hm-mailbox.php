@@ -636,9 +636,56 @@ class Hm_Mailbox {
         return $this->connection->search_message_ids($ids);
     }
 
+    /**
+     * Get the messages of the conversation a message belongs to
+     * @param string $folder folder of the message
+     * @param string $msg_id message UID
+     * @param array $skip_folders folders to leave out
+     * @return array list of messages with a folder key, the ones of the given folder first
+     */
+    public function get_conversation($folder, $msg_id, $skip_folders = []) {
+        if (! $this->authed()) {
+            return [];
+        }
+        if ($this->type !== self::TYPE_IMAP) {
+            $messages = array_filter($this->connection->get_conversation($msg_id, $folder), function($msg) use ($folder, $skip_folders) {
+                return $msg['folder'] === $folder || ! in_array($msg['folder'], $skip_folders, true);
+            });
+            usort($messages, function($a, $b) use ($folder) {
+                return ($b['folder'] === $folder) <=> ($a['folder'] === $folder);
+            });
+            return $messages;
+        }
+        $ids = conversation_message_ids($this->get_message_headers($folder, $msg_id) ?: []);
+        if (! $ids) {
+            return [];
+        }
+        $folders = [$folder];
+        foreach ($this->get_folders() ?: [] as $name => $details) {
+            if (empty($details['noselect']) && $name !== $folder && ! in_array($name, $skip_folders, true)) {
+                $folders[] = $name;
+            }
+        }
+        $messages = [];
+        foreach ($folders as $name) {
+            $uids = $this->search_conversation($name, $ids);
+            if (! $uids) {
+                continue;
+            }
+            foreach ($this->get_message_list($name, $uids, true, true) as $msg) {
+                $msg['folder'] = $name;
+                $messages[] = $msg;
+            }
+        }
+        return $messages;
+    }
+
     public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true, $include_preview = false) {
         if (! $this->select_folder($folder)) {
             return [];
+        }
+        if ($this->type === self::TYPE_JMAP) {
+            return $this->connection->get_message_list($msg_ids);
         }
         if ($include_preview && $this->type === self::TYPE_IMAP) {
             return $this->connection->get_message_list($msg_ids, include_content_body: true, exclude_auto_bcc: $exclude_auto_bcc);
@@ -646,7 +693,7 @@ class Hm_Mailbox {
         if ($this->is_imap()) {
             return $this->connection->get_message_list($msg_ids, exclude_auto_bcc: $exclude_auto_bcc);
         } else {
-            return $this->connection->get_message_list($msg_ids);
+            return $this->connection->get_message_list($msg_ids, $include_preview);
         }
     }
 

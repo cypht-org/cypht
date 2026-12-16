@@ -1,0 +1,286 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+use garethp\ews\API\ExchangeWebServices;
+use garethp\ews\API\NTLMSoapClient;
+use garethp\ews\MailAPI;
+
+class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
+
+    public function setUp(): void {
+        if (!defined('IMAP_TEST')) {
+            define('IMAP_TEST', true);
+        }
+        require_once __DIR__.'/../../helpers.php';
+        require_once APP_PATH.'modules/core/message_functions.php';
+        require_once APP_PATH.'modules/core/message_list_functions.php';
+        require_once APP_PATH.'modules/core/output_modules.php';
+        require_once APP_PATH.'modules/imap/functions.php';
+        require_once APP_PATH.'modules/imap/output_modules.php';
+        require_once APP_PATH.'modules/imap/hm-jmap.php';
+        require_once APP_PATH.'modules/imap/hm-ews.php';
+        require_once APP_PATH.'modules/core/hm-mailbox.php';
+    }
+
+    private function inject($object, $values) {
+        foreach ($values as $name => $value) {
+            (new ReflectionProperty($object, $name))->setValue($object, $value);
+        }
+        return $object;
+    }
+
+    private function mailbox($type, $connection) {
+        $mailbox = new Hm_Mailbox('srv1', new Hm_Mock_Config(), new Hm_Mock_Session(), array('type' => $type));
+        $mailbox->set_connection($connection);
+        return $mailbox;
+    }
+
+    private function jmap($emails, &$requests) {
+        $api = new class($emails, $requests) {
+            public $format = 'json';
+            private $emails;
+            private $requests;
+            public function __construct($emails, &$requests) {
+                $this->emails = $emails;
+                $this->requests = &$requests;
+            }
+            public function command($url, $headers, $post, $body) {
+                $calls = json_decode($body, true)['methodCalls'];
+                $this->requests[] = $calls;
+                return array('methodResponses' => array_map(function ($call) {
+                    $list = $call[0] === 'Mailbox/get' ? array(array('totalEmails' => 3, 'unreadEmails' => 0)) : $this->emails;
+                    return array($call[0], array('list' => $list), $call[2]);
+                }, $calls));
+            }
+        };
+        return $this->inject(new Hm_JMAP(), array(
+            'api' => $api,
+            'api_url' => 'https://example.com/jmap/',
+            'account_id' => 'acc',
+            'state' => 'authenticated',
+            'folder_list' => array(
+                'INBOX' => array('id' => 'm1', 'role' => 'inbox'),
+                'Sent' => array('id' => 'm2', 'role' => 'sent'),
+                'Deleted' => array('id' => 'm3', 'role' => 'trash'),
+                'Drafts' => array('id' => 'm4', 'role' => 'drafts'),
+            ),
+        ));
+    }
+
+    private function email($id, $mailbox, $extra = array()) {
+        return array_merge(array(
+            'id' => $id,
+            'mailboxIds' => array($mailbox => true),
+            'receivedAt' => '2025-12-01T10:00:00Z',
+            'sentAt' => '2025-12-01T10:00:00Z',
+            'size' => 900,
+            'keywords' => array('$seen' => true),
+            'subject' => 'Planning',
+            'from' => array(array('name' => 'Dupont, Bob', 'email' => 'bob@x.com')),
+            'to' => array(array('name' => null, 'email' => 'alice@x.com')),
+            'messageId' => array($id.'@x.com'),
+            'inReplyTo' => null,
+            'references' => null,
+            'preview' => 'See you tomorrow',
+            'bodyStructure' => $this->part('text/plain', '1'),
+        ), $extra);
+    }
+
+    private function part($type, $id, $extra = array()) {
+        return array_merge(array('partId' => $id, 'blobId' => 'b'.$id, 'type' => $type, 'name' => null, 'size' => 2048, 'charset' => null, 'disposition' => null, 'cid' => null), $extra);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_message_list() {
+        $requests = array();
+        $structure = $this->part('multipart/mixed', null, array('subParts' => array(
+            $this->part('text/html', '1'),
+            $this->part('image/png', '2', array('name' => 'logo.png', 'disposition' => 'inline', 'cid' => 'logo')),
+            $this->part('application/pdf', '3', array('name' => 'report.pdf', 'disposition' => 'attachment')),
+        )));
+        $jmap = $this->jmap(array($this->email('e2', 'm1', array('inReplyTo' => array('e1@x.com'), 'references' => array('e0@x.com', 'e1@x.com'), 'bodyStructure' => $structure))), $requests);
+        $list = $this->mailbox('jmap', $jmap)->get_message_list('INBOX', array('e2'), true, true);
+
+        $this->assertSame(array('e2'), array_keys($list));
+        $this->assertSame('<e2@x.com>', $list['e2']['message_id']);
+        $this->assertSame('<e1@x.com>', $list['e2']['in_reply_to']);
+        $this->assertSame('<e0@x.com> <e1@x.com>', $list['e2']['references']);
+        $this->assertSame('See you tomorrow', $list['e2']['preview_msg']);
+        $this->assertSame('"Dupont, Bob" <bob@x.com>', $list['e2']['from']);
+        $this->assertSame('alice@x.com', $list['e2']['to']);
+        $this->assertSame(array(array('part' => '3', 'name' => 'report.pdf', 'size' => '2.05 KB', 'type' => 'application')), $list['e2']['attachments']);
+        $this->assertSame(array(), $jmap->get_message_list(array()));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_conversation() {
+        $requests = array();
+        $emails = array($this->email('e1', 'm2'), $this->email('e2', 'm1'), $this->email('e3', 'm3'), $this->email('e4', 'm4'));
+        $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
+        $messages = $mailbox->get_conversation('INBOX', 'e2', array('Drafts'));
+
+        $this->assertSame(array('e2' => 'INBOX', 'e1' => 'Sent'), array_column($messages, 'folder', 'uid'));
+        $this->assertCount(1, $requests);
+        $this->assertSame(array('Email/get', 'Thread/get', 'Email/get'), array_column($requests[0], 0));
+        $this->assertSame(array('e2'), $requests[0][0][1]['ids']);
+
+        $in_trash = $mailbox->get_conversation('Deleted', 'e3');
+        $this->assertSame('Deleted', $in_trash[0]['folder']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_special_folders() {
+        $requests = array();
+        $jmap = $this->jmap(array(), $requests);
+        $this->assertSame(array('inbox' => 'INBOX', 'sent' => 'Sent', 'trash' => 'Deleted', 'drafts' => 'Drafts'), $jmap->get_special_use_mailboxes());
+        $this->assertSame(array('sent' => 'Sent'), $jmap->get_special_use_mailboxes('sent'));
+    }
+
+    private function ews($responses, &$requests) {
+        $soap = new class($responses, $requests) extends NTLMSoapClient {
+            private $responses;
+            private $requests;
+            public function __construct($responses, &$requests) {
+                $this->responses = $responses;
+                $this->requests = &$requests;
+                SoapClient::__construct(dirname((new ReflectionClass(ExchangeWebServices::class))->getFileName(), 3).'/Resources/wsdl/services.wsdl', array(
+                    'location' => 'https://example.com/', 'classmap' => garethp\ews\API\ClassMap::getClassMap(), 'trace' => 1
+                ));
+            }
+            #[\ReturnTypeWillChange]
+            public function __doRequest($request, $location, $action, $version, $one_way = 0) {
+                $name = basename($action);
+                $this->requests[] = array($name, $request);
+                $body = array_shift($this->responses[$name]);
+                return '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'.
+                    '<m:'.$name.'Response xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages>'.
+                    $body.'</m:ResponseMessages></m:'.$name.'Response></s:Body></s:Envelope>';
+            }
+            public function getResponseCode() {
+                return 200;
+            }
+        };
+        $client = $this->inject(ExchangeWebServices::fromUsernameAndPassword('example.com', 'user', 'pass', array('version' => ExchangeWebServices::VERSION_2016)), array('soap' => $soap));
+        return $this->inject(new Hm_EWS(), array('ews' => $client, 'api' => new MailAPI($client), 'authed' => true));
+    }
+
+    private function response($name, $content) {
+        return '<m:'.$name.'ResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode>'.$content.'</m:'.$name.'ResponseMessage>';
+    }
+
+    private function folder($id, $name) {
+        return $this->response('GetFolder', '<m:Folders><t:Folder><t:FolderId Id="'.$id.'" ChangeKey="k"/><t:DisplayName>'.$name.'</t:DisplayName><t:TotalCount>2</t:TotalCount><t:UnreadCount>0</t:UnreadCount></t:Folder></m:Folders>');
+    }
+
+    private function message($id, $content) {
+        return $this->response('GetItem', '<m:Items><t:Message><t:ItemId Id="'.$id.'" ChangeKey="k"/>'.$content.'</t:Message></m:Items>');
+    }
+
+    private function details($id, $extra = '', $attachments = '') {
+        return $this->message($id, '<t:Subject>Planning</t:Subject><t:Body BodyType="HTML">&lt;style&gt;p {margin: 0}&lt;/style&gt;&lt;p&gt;See you&lt;/p&gt;&lt;p&gt;tomorrow &amp;amp; after&lt;/p&gt;</t:Body>'.$attachments.
+            '<t:DateTimeReceived>2025-12-01T10:00:00Z</t:DateTimeReceived><t:Size>900</t:Size>'.$extra.'<t:IsDraft>false</t:IsDraft><t:DateTimeCreated>2025-12-01T10:00:00Z</t:DateTimeCreated>'.
+            '<t:From><t:Mailbox><t:Name>Bob</t:Name><t:EmailAddress>bob@x.com</t:EmailAddress></t:Mailbox></t:From><t:InternetMessageId>&lt;'.$id.'@x.com&gt;</t:InternetMessageId><t:IsRead>true</t:IsRead>');
+    }
+
+    private function attachments() {
+        $file = function ($id, $name, $type, $inline) {
+            return '<t:FileAttachment><t:AttachmentId Id="'.$id.'"/><t:Name>'.$name.'</t:Name><t:ContentType>'.$type.'</t:ContentType><t:Size>2048</t:Size><t:IsInline>'.$inline.'</t:IsInline></t:FileAttachment>';
+        };
+        return '<t:Attachments>'.$file('a1', 'logo.png', 'image/png', 'true').$file('a2', 'report.pdf', 'application/pdf', 'false').'</t:Attachments>';
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_ews_conversation() {
+        $node = function ($id, $folder) {
+            return '<t:ConversationNode><t:InternetMessageId>&lt;'.$id.'@x.com&gt;</t:InternetMessageId><t:Items><t:Message><t:ItemId Id="'.$id.'" ChangeKey="k"/><t:ParentFolderId Id="'.$folder.'" ChangeKey="k"/></t:Message></t:Items></t:ConversationNode>';
+        };
+        $requests = array();
+        $ews = $this->ews(array(
+            'GetItem' => array(
+                $this->message('item2', '<t:ParentFolderId Id="inboxid" ChangeKey="k"/><t:ConversationId Id="conv"/>'),
+                $this->details('item1').$this->details('item2', '<t:InReplyTo>&lt;item1@x.com&gt;</t:InReplyTo>', $this->attachments()),
+            ),
+            'GetConversationItems' => array(
+                $this->response('GetConversationItems', '<m:Conversation><t:ConversationId Id="conv"/><t:SyncState>s</t:SyncState><t:ConversationNodes>'.$node('item1', 'sentid').$node('item2', 'inboxid').'</t:ConversationNodes></m:Conversation>'),
+            ),
+            'GetFolder' => array($this->folder('sentid', 'Sent Items'), $this->folder('inboxid', 'Inbox')),
+        ), $requests);
+        $messages = $this->mailbox('ews', $ews)->get_conversation('inbox', bin2hex('item2'));
+
+        $this->assertSame(array(bin2hex('item2'), bin2hex('item1')), array_column($messages, 'uid'));
+        $this->assertSame(array('inbox', 'sentid'), array_column($messages, 'folder'));
+        $this->assertSame(array('Inbox', 'Sent Items'), array_column($messages, 'folder_name'));
+        $this->assertSame('See you tomorrow & after', $messages[0]['preview_msg']);
+        $this->assertSame('<item1@x.com>', $messages[0]['in_reply_to']);
+        $this->assertSame('<item2@x.com>', $messages[0]['message_id']);
+        $this->assertSame(array(array('part' => '0.0.2', 'name' => 'report.pdf', 'size' => '2.05 KB', 'type' => 'application')), $messages[0]['attachments']);
+        $this->assertArrayNotHasKey('attachments', $messages[1]);
+        $this->assertStringContainsString('deleteditems', $requests[1][1]);
+        $this->assertStringContainsString('"conv"', $requests[1][1]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_ews_conversation_error() {
+        $requests = array();
+        $error = '<m:GetItemResponseMessage ResponseClass="Error"><m:MessageText>Not found</m:MessageText><m:ResponseCode>ErrorItemNotFound</m:ResponseCode><m:Items/></m:GetItemResponseMessage>';
+        $ews = $this->ews(array('GetItem' => array($error)), $requests);
+        $this->assertSame(array(), $this->mailbox('ews', $ews)->get_conversation('inbox', bin2hex('item2')));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_ews_attachment_download() {
+        $requests = array();
+        $ews = $this->ews(array(
+            'GetItem' => array($this->message('item2', $this->attachments())),
+            'GetAttachment' => array($this->response('GetAttachment', '<m:Attachments><t:FileAttachment><t:AttachmentId Id="a2"/><t:Name>report.pdf</t:Name><t:ContentType>application/pdf</t:ContentType><t:Content>'.base64_encode('%PDF').'</t:Content></t:FileAttachment></m:Attachments>')),
+        ), $requests);
+        $params = get_request_params(array('uid' => bin2hex('item2'), 'list_path' => 'imap_srv1_'.bin2hex('inbox'), 'imap_msg_part' => '0.0.2'));
+        $started = array();
+        ob_start();
+        $ews->stream_message_part($params[1], $params[3], function ($type, $name) use (&$started) { $started = array($type, $name); });
+        $this->assertSame('%PDF', ob_get_clean());
+        $this->assertSame(array('application/pdf', 'report.pdf'), $started);
+        $this->assertStringContainsString('"a2"', $requests[1][1]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_conversation_of_text_uids() {
+        $message = function ($uid, $folder, $name) {
+            return array('uid' => $uid, 'folder' => $folder, 'folder_name' => $name, 'flags' => '\Seen', 'from' => 'Bob <bob@x.com>', 'to' => 'alice@x.com', 'subject' => 'Planning',
+                'date' => '2025-12-01 10:00:00', 'internal_date' => '2025-12-01 10:00:00', 'message_id' => '<'.$uid.'@x.com>', 'attachments' => array());
+        };
+        $test = new Output_Test('filter_message_conversation', 'imap');
+        $test->handler_response = array(
+            'conversation_messages' => array($message('41a', 'AAsent=', 'Sent Items'), $message('41b', 'inbox', 'Inbox')),
+            'conversation_current' => array('folder' => 'inbox', 'uid' => '41b'),
+            'conversation_server_id' => 'srv1',
+        );
+        $html = $test->run()->output_data['conversation_display'] ?? '';
+        $this->assertStringContainsString('data-uid="41a"', $html);
+        $this->assertStringContainsString('uid=41a', $html);
+        $this->assertStringContainsString('id="conversation_'.bin2hex('AAsent=').'_41a"', $html);
+        $this->assertStringContainsString('<span class="conversation_folder">Sent Items</span>', $html);
+        $this->assertStringNotContainsString('AAsent=', $html);
+    }
+}

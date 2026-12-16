@@ -2339,37 +2339,17 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
             return;
         }
         $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
-        if (!$mailbox || !$mailbox->authed() || $mailbox->server_type() !== 'IMAP') {
+        if (!$mailbox || !$mailbox->authed()) {
             return;
         }
         $mailbox->set_read_only(true);
         $current = hex2bin($form['folder']);
-        $ids = conversation_message_ids($mailbox->get_message_headers($current, $form['imap_msg_uid']) ?: array());
-        if (!$ids) {
-            return;
-        }
-
         $specials = get_special_folders($this, $form['imap_server_id']);
         $skip = array_filter(array($specials['trash'] ?? '', $specials['junk'] ?? ''));
-        $folders = array($current);
-        foreach ($mailbox->get_folders() ?: array() as $name => $folder) {
-            if (empty($folder['noselect']) && $name !== $current && !in_array($name, $skip, true)) {
-                $folders[] = $name;
-            }
-        }
-
-        $messages = array();
-        foreach ($folders as $folder) {
-            $uids = $mailbox->search_conversation($folder, $ids);
-            if (!$uids) {
-                continue;
-            }
-            foreach ($mailbox->get_message_list($folder, $uids, true, true) as $msg) {
-                $msg['folder'] = $folder;
-                $msg['own'] = is_own_mail_folder($folder, $specials);
-                $messages[] = $msg;
-            }
-        }
+        $messages = array_map(function ($msg) use ($specials) {
+            $msg['own'] = is_own_mail_folder($msg['folder_name'] ?? $msg['folder'], $specials) || is_own_mail_folder($msg['folder'], $specials);
+            return $msg;
+        }, $mailbox->get_conversation($current, $form['imap_msg_uid'], $skip));
         $messages = array_slice(sort_conversation_messages($messages), -50);
         if (count($messages) < 2) {
             return;

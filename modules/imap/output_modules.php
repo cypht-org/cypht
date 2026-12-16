@@ -401,7 +401,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             forward_dropdown($this, $args)
         );
         $source = $this->build_page_url('message_source', array(
-            'imap_msg_uid' => (int) $msg['uid'],
+            'imap_msg_uid' => $this->html_safe($msg['uid']),
             'imap_server_id' => $this->server_id,
             'imap_folder' => bin2hex($msg['folder']),
         ), true);
@@ -429,8 +429,10 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
         $unseen = !$state['current'] && empty($msg['own']) && !mb_stristr($flags, 'seen');
         $flagged = (bool) mb_stristr($flags, 'flagged');
         $folder = bin2hex($msg['folder']);
-        $id = 'conversation_'.$folder.'_'.(int) $msg['uid'];
-        $args = sprintf('&amp;list_path=imap_%s_%s&amp;uid=%d', $this->server_id, $folder, $msg['uid']);
+        $uid = $this->html_safe($msg['uid']);
+        $folder_name = $this->html_safe($msg['folder_name'] ?? $msg['folder']);
+        $id = 'conversation_'.$folder.'_'.$uid;
+        $args = sprintf('&amp;list_path=imap_%s_%s&amp;uid=%s', $this->server_id, $folder, $uid);
         $classes = array('conversation_item');
         foreach (array('current', 'open', 'hidden', 'last') as $key) {
             if ($state[$key]) {
@@ -466,7 +468,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
                 '<dt>'.$this->trans('Date').'</dt><dd>'.$this->html_safe($full_date).'</dd>'.
                 '<dt>'.$this->trans('From').'</dt><dd>'.$this->html_safe($sender['name']).($sender['email'] && $sender['email'] !== $sender['name'] ? ' &lt;'.$this->html_safe($sender['email']).'&gt;' : '').'</dd>'.
                 ($to ? '<dt>'.$this->trans('To').'</dt><dd>'.$this->html_safe($to).'</dd>' : '').
-                '<dt>'.$this->trans('Folder').'</dt><dd>'.$this->html_safe($msg['folder']).'</dd>'.
+                '<dt>'.$this->trans('Folder').'</dt><dd>'.$folder_name.'</dd>'.
                 ($tags ? '<dt>'.$this->trans('Tags').'</dt><dd>'.$this->html_safe(implode(', ', $tags)).'</dd>' : '').
                 '</dl><div class="conversation_card_links">'.
                 '<button type="button" class="conversation_all_headers" aria-expanded="false">'.$this->trans('All headers').'</button>'.
@@ -476,7 +478,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             $actions = $this->actions($msg, $id, $args, $flagged, $unseen);
         }
 
-        return '<article class="'.implode(' ', $classes).'" id="'.$id.'" data-uid="'.(int) $msg['uid'].'" data-folder="'.$folder.'" data-server-id="'.$this->server_id.'">'.
+        return '<article class="'.implode(' ', $classes).'" id="'.$id.'" data-uid="'.$uid.'" data-folder="'.$folder.'" data-server-id="'.$this->server_id.'">'.
             '<div class="conversation_rail">'.$this->avatar($sender, 'conversation_avatar').'</div>'.
             '<div class="conversation_main">'.
             '<div class="conversation_head" role="button" tabindex="0" aria-expanded="'.($state['open'] ? 'true' : 'false').'" aria-controls="'.$id.'_detail">'.
@@ -484,7 +486,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             '<span class="conversation_name text-truncate">'.$this->html_safe($sender['name']).'</span>'.
             '<span class="conversation_dot"><span class="visually-hidden">'.$this->trans('Unread').'</span></span>'.
             '<i class="bi bi-star-fill conversation_star" title="'.$this->trans('Flagged').'"></i>'.
-            ($msg['folder'] !== $this->current_folder ? '<span class="conversation_folder">'.$this->html_safe($msg['folder']).'</span>' : '').
+            ($msg['folder'] !== $this->current_folder ? '<span class="conversation_folder">'.$folder_name.'</span>' : '').
             '<time class="conversation_time" title="'.$this->html_safe($full_date).'">'.$this->html_safe($date).'</time>'.
             '</div>'.
             '<div class="conversation_fold conversation_summary"><div><div class="conversation_preview_line">'.
