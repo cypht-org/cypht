@@ -2323,6 +2323,7 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
             }
             foreach ($mailbox->get_message_list($folder, $uids, true, true) as $msg) {
                 $msg['folder'] = $folder;
+                $msg['own'] = is_own_mail_folder($folder, $specials);
                 $messages[] = $msg;
             }
         }
@@ -2346,6 +2347,7 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
         $this->out('conversation_messages', $messages);
         $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
         $this->out('conversation_server_id', $form['imap_server_id']);
+        $this->out('conversation_archive_folder', $specials['archive'] ?? '');
         $this->out('conversation_mark_read', !$this->user_config->get('unread_on_open_setting', false));
     }
 }

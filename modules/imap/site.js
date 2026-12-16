@@ -595,7 +595,8 @@ function preFetchMessageContent(msgPart, uid, path) {
         {'name': 'imap_msg_part', 'value': msgPart},
         {'name': 'imap_server_id', 'value': detail.server_id},
         {'name': 'folder', 'value': detail.folder},
-        {'name': 'imap_prefetch', 'value': true}
+        {'name': 'imap_prefetch', 'value': true},
+        {'name': 'imap_conversation', 'value': msgPart ? 0 : 1}
     ], (res) => {
         Hm_Utils.save_to_local_storage(getMessageStorageKey(uid, path), JSON.stringify(res));
     }, null, true)
@@ -758,31 +759,109 @@ function loadMessageCustomActions(detail, uid) {
     );
 }
 
+const conversationActionIcons = {
+    '.reply_link': 'reply',
+    '.reply_all_link': 'reply-all',
+    '#dropdownMenuForward': 'forward',
+    '#flag_msg': 'flag',
+    '#unflag_msg': 'flag-fill',
+    '#unread_message': 'envelope',
+    '#delete_message': 'trash',
+    '#copy_message': 'copy',
+    '#move_message': 'folder-symlink',
+    '#archive_message': 'archive',
+    '#restore_message': 'arrow-counterclockwise',
+    '#show_message_source': 'code-slash'
+};
+
 function showMessageConversation(html) {
     const view = $('.msg_text');
     const thread = $(html);
     const current = thread.find('.conversation_item.is_current');
     const headers = view.children('.msg_header_block');
+    const actions = headers.find('.msg_actions');
+    const actionsRow = actions.parent();
+    for (const selector in conversationActionIcons) {
+        const button = actions.find(selector);
+        const label = button.text().trim();
+        button.attr('title', label).empty()
+            .append('<i class="bi bi-' + conversationActionIcons[selector] + '"></i>')
+            .append($('<span class="conversation_label">').text(label));
+    }
     headers.find('.js-header_subject').closest('.small_header').addClass('d-none');
-    current.find('.conversation_current_actions').append(headers.find('.msg_actions'));
-    current.find('.conversation_current_card').append(headers, current.find('.conversation_current_actions .all_headers').parent(), view.children('.add_contact_row, .msg_parts'));
-    const body = current.find('.conversation_current_body').append(headers.find('.event_calendar_section'), view.children());
-    thread.find('[data-bs-toggle="dropdown"]').attr('data-bs-popper-config', '{"strategy":"fixed"}');
+    headers.find('.js-header_date').text(current.find('.conversation_time').attr('title'));
+    current.find('.conversation_current_actions').append(actions);
+    actionsRow.remove();
+    const card = current.find('.conversation_current_card');
+    card.append(headers);
+    card.append(actions.find('.all_headers').parent());
+    card.append(view.children('.msg_parts'));
+    const body = current.find('.conversation_current_body');
+    body.append(headers.find('.event_calendar_section'));
+    body.append(view.children());
     view.append(thread);
+    view.find('.conversation_tools').append(headers.find('.close_inline_msg'));
     collapseConversationQuotes(body.find('.msg_text_inner'));
     body.data('quotes', true);
-    thread.find('.conversation_item.is_open:not(.is_current)').each(function() {
-        conversationItemOpened($(this));
-    });
-    if (current.prevAll('.conversation_item:not(.is_hidden)').length) {
+    prepareConversation(thread);
+    if (current.prevAll('.conversation_item').length && window.scrollY < 10) {
         window.scrollTo({top: Math.max(0, current.offset().top - 90)});
     }
+}
+
+function prepareConversation(thread) {
+    thread.find('[data-bs-toggle="dropdown"]').attr('data-bs-popper-config', '{"strategy":"fixed"}');
+    thread.find('.conversation_item.is_open').not('.is_current').each(function() {
+        conversationItemOpened($(this));
+    });
+}
+
+function updateMessageConversation(html) {
+    const shown = $('.msg_text .msg_conversation');
+    if (!html || !$('.msg_text').length) {
+        return;
+    }
+    if (!shown.length) {
+        showMessageConversation(html);
+        handleAttachementDownload();
+        return;
+    }
+    const fresh = $(html);
+    const ids = function(thread) {
+        return thread.find('.conversation_item').get().map(function(item) { return item.id; }).join();
+    };
+    if (ids(shown) === ids(fresh)) {
+        fresh.find('.conversation_item').not('.is_open').each(function() {
+            const item = $(document.getElementById(this.id)).not('.is_open');
+            if (item.length) {
+                setConversationFlag(item, 'unread', $(this).hasClass('is_unread'));
+                setConversationFlag(item, 'flagged', $(this).hasClass('is_flagged'));
+            }
+        });
+        return;
+    }
+    const current = shown.find('.conversation_item.is_current');
+    const placeholder = fresh.find('.conversation_item.is_current');
+    current.toggleClass('is_last', placeholder.hasClass('is_last'));
+    placeholder.before(current).remove();
+    fresh.find('.conversation_nav').replaceWith(shown.find('.conversation_nav'));
+    fresh.find('.conversation_tools').append(shown.find('.close_inline_msg'));
+    const open = shown.find('.conversation_item.is_open').get().map(function(item) { return item.id; });
+    shown.before(fresh).remove();
+    prepareConversation(fresh);
+    open.forEach(function(id) {
+        const item = $(document.getElementById(id));
+        if (item.length) {
+            setConversationItem(item.removeClass('is_hidden'), true);
+        }
+    });
+    handleAttachementDownload();
 }
 
 function collapseConversationQuotes(content) {
     const quotes = content.find('.gmail_quote, blockquote').filter(function() {
         return !$(this).parent().closest('.gmail_quote, blockquote').length;
-    }).toArray().slice(-1);
+    }).get().slice(-1);
     const plain = content.find('.reply_quote').first()[0];
     if (!quotes.length && plain) {
         const nodes = [];
@@ -795,15 +874,13 @@ function collapseConversationQuotes(content) {
         if (trailing) {
             const line = [];
             let node = plain.previousSibling;
-            while (node && node.nodeType === Node.TEXT_NODE && !node.textContent.trim()) {
-                line.push(node);
+            while (node && (node.nodeName === 'BR' || !$(node).text().trim())) {
+                line.unshift(node);
                 node = node.previousSibling;
             }
-            if (node && node.nodeName === 'BR') {
-                line.push(node);
-                for (node = node.previousSibling; node && node.nodeName !== 'BR'; node = node.previousSibling) {
-                    line.unshift(node);
-                }
+            while (node && node.nodeName !== 'BR') {
+                line.unshift(node);
+                node = node.previousSibling;
             }
             if (/(wrote|said|a\s+écrit)\s*:?\s*$/i.test($(line).text())) {
                 nodes.unshift(...line);
@@ -823,12 +900,12 @@ function collapseConversationQuotes(content) {
 }
 
 function conversationMessageId(item) {
-    return ['imap', item.data('server-id'), item.data('uid'), item.data('folder')].join('_');
+    return ['imap', item.attr('data-server-id'), item.attr('data-uid'), item.attr('data-folder')].join('_');
 }
 
 function setConversationFlag(item, flag, on) {
     item.toggleClass(flag === 'unread' ? 'is_unread' : 'is_flagged', on);
-    const pairs = {unread: ['unread', 'read'], flagged: ['unflag', 'flag']};
+    const pairs = {unread: ['read', 'unread'], flagged: ['unflag', 'flag']};
     const [active, inactive] = pairs[flag];
     item.find('[data-conversation-action="' + active + '"]').toggleClass('d-none', !on);
     item.find('[data-conversation-action="' + inactive + '"]').toggleClass('d-none', on);
@@ -875,25 +952,41 @@ function setConversationItem(item, open) {
         conversationItemOpened(item);
         return;
     }
-    body.data('loaded', true).data('quotes', true).html('<div class="spinner-border spinner-border-sm text-secondary" role="status"></div>');
+    body.data('loaded', true).html(conversationSpinner);
+    fetchConversationMessage(item, function(res) {
+        const content = $('<div>').html(res.msg_text || '');
+        content.find('.msg_text_inner').removeClass('msg_text_inner').addClass('conversation_text');
+        body.html(content.html());
+        conversationItemOpened(item);
+    });
+}
+
+const conversationSpinner = '<div class="spinner-border spinner-border-sm text-secondary" role="status"></div>';
+
+function fetchConversationMessage(item, callback) {
     Hm_Ajax.request(
         [
             {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_content'},
-            {'name': 'imap_msg_uid', 'value': item.data('uid')},
+            {'name': 'imap_msg_uid', 'value': item.attr('data-uid')},
             {'name': 'imap_msg_part', 'value': ''},
-            {'name': 'imap_server_id', 'value': item.data('server-id')},
-            {'name': 'folder', 'value': item.data('folder')}
+            {'name': 'imap_server_id', 'value': item.attr('data-server-id')},
+            {'name': 'folder', 'value': item.attr('data-folder')},
+            {'name': 'imap_prefetch', 'value': true}
         ],
-        function(res) {
-            const content = $('<div>').html(res.msg_text || '');
-            content.find('.msg_text_inner').removeClass('msg_text_inner').addClass('conversation_text');
-            collapseConversationQuotes(content);
-            body.empty().append(content.contents());
-            setConversationFlag(item, 'unread', false);
-        },
+        callback,
         [],
         true
     );
+}
+
+function removeConversationItem(item) {
+    Hm_Utils.remove_from_local_storage(getMessageStorageKey(getMessageUidParam()));
+    const thread = item.closest('.conversation_thread');
+    item.fadeOut(200);
+    setTimeout(function() {
+        item.remove();
+        thread.find('.conversation_item').last().addClass('is_last');
+    }, 200);
 }
 
 function revealConversationGap(gap, focus) {
@@ -962,15 +1055,14 @@ $(document).on('click', '.msg_conversation .conversation_headers_all', function(
         setConversationDetails($(this), show);
     });
     if (show) {
-        const last = $('.msg_conversation .conversation_item').last();
-        setConversationItem(last, true);
+        setConversationItem($('.msg_conversation .conversation_item').last(), true);
     }
 });
 
 $(document).on('click', '.msg_conversation [data-conversation-action]', function() {
     const item = $(this).closest('.conversation_item');
     const action = $(this).data('conversation-action');
-    if (action === 'delete' && !hm_delete_prompt(item.data('server-id'), item.data('folder'))) {
+    if (action === 'delete' && !hm_delete_prompt(item.attr('data-server-id'), item.attr('data-folder'))) {
         return;
     }
     conversationAction(item, action, function(res) {
@@ -982,12 +1074,32 @@ $(document).on('click', '.msg_conversation [data-conversation-action]', function
         } else if (action === 'flag' || action === 'unflag') {
             setConversationFlag(item, 'flagged', action === 'flag');
         } else {
-            item.slideUp(200, function() {
-                const thread = item.closest('.conversation_thread');
-                item.remove();
-                thread.find('.conversation_item').last().addClass('is_last');
-            });
+            removeConversationItem(item);
         }
+    });
+});
+
+var conversationMoveItem = null;
+
+$(document).on('click', '.msg_conversation [data-conversation-move]', function(e) {
+    conversationMoveItem = $(this).closest('.conversation_item');
+    imap_move_copy(e, $(this).data('conversation-move'), 'conversation');
+});
+
+$(document).on('click', '.msg_conversation .conversation_all_headers', function() {
+    const button = $(this);
+    const item = button.closest('.conversation_item');
+    const show = button.attr('aria-expanded') !== 'true';
+    button.attr('aria-expanded', show).text(hm_trans(show ? 'Small headers' : 'All headers'));
+    let headers = item.find('.conversation_long_headers');
+    if (headers.length) {
+        headers.toggleClass('d-none', !show);
+        return;
+    }
+    headers = $('<div class="conversation_long_headers">').html(conversationSpinner);
+    button.parent().before(headers);
+    fetchConversationMessage(item, function(res) {
+        headers.empty().append($('<div>').html(res.msg_headers || '').find('.long_header'));
     });
 });
 
@@ -1063,8 +1175,10 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
                     }
                     if (!noupdate) {
                         onSuccess(res);
+                    } else if (!msg_part && res.msg_text) {
+                        updateMessageConversation(res.conversation_display);
                     }
-                    if (!noupdate && !msg_part) {
+                    if (!msg_part && (!noupdate || res.conversation_display)) {
                         Hm_Utils.save_to_local_storage(getMessageStorageKey(uid), JSON.stringify(res));
                     }
                 },
@@ -1185,7 +1299,7 @@ var imap_message_view_finished = function(msg_uid, detail, listParent, skip_link
     $('#show_message_source').on("click", function(e) {
         e.preventDefault();
         const detail = Hm_Utils.parse_folder_path(getListPathParam(), 'imap');
-        window.open(`?page=message_source&imap_msg_uid=${getMessageUidParam()}&imap_server_id=${detail.server_id}&imap_folder=${detail.folder}`, '_blank', 'noopener');
+        window.open(`?${hm_page_param_name()}=message_source&imap_msg_uid=${getMessageUidParam()}&imap_server_id=${detail.server_id}&imap_folder=${detail.folder}`, '_blank', 'noopener');
     });
     $(document).on('click', '#unblock_sender', function(e) {
         e.preventDefault();
@@ -1348,6 +1462,10 @@ var imap_perform_move_copy = function(dest_id, context, action = null) {
             ids.push('imap_'+path['server_id']+'_'+uid+'_'+path['folder']);
         }
     }
+    else if (context == 'conversation') {
+        ids.push(conversationMessageId(conversationMoveItem));
+        bootstrap.Dropdown.getOrCreateInstance(conversationMoveItem.find('[data-conversation-move="' + action + '"]')[0]).hide();
+    }
     else if (context == 'list') {
         $('input[type=checkbox]').each(function() {
             if (this.checked && this.id.search('imap') != -1) {
@@ -1363,6 +1481,12 @@ var imap_perform_move_copy = function(dest_id, context, action = null) {
             {'name': 'imap_move_page', 'value': page},
             {'name': 'imap_move_action', 'value': action}],
             async function(res) {
+                if (context == 'conversation') {
+                    if (action == 'move' && Object.keys(res.move_responses || {}).length) {
+                        removeConversationItem(conversationMoveItem);
+                    }
+                    return;
+                }
 
                 var index;
                 const store = new Hm_MessagesStore(getListPathParam(), Hm_Utils.get_url_page_number(), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));

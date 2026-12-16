@@ -310,7 +310,8 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             $this->tool('conversation_collapse_all', 'arrows-collapse', 'Collapse all').
             $this->tool('conversation_headers_all', 'card-list', 'Headers', ' aria-pressed="false"').
             '</div></header>'.
-            '<div class="conversation_thread">'.$thread.'</div></section>');
+            '<div class="conversation_thread">'.$thread.'</div>'.
+            '<div class="conversation_nav"><span class="small_header d-none"></span></div></section>');
     }
 
     private function tool($class, $icon, $label, $attrs = '') {
@@ -366,34 +367,52 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
         if (empty($msg['attachments'])) {
             return '';
         }
-        $res = '<div class="conversation_attachments">';
+        $res = '<div class="conversation_attachments download_link">';
         foreach ($msg['attachments'] as $file) {
-            $icon = array('image' => 'file-earmark-image', 'audio' => 'file-earmark-music', 'video' => 'file-earmark-play', 'text' => 'file-earmark-text')[$file['type']] ?? 'file-earmark';
-            $res .= '<a class="conversation_attachment" href="'.$download.'&amp;imap_msg_part='.$this->html_safe($file['part']).'" title="'.$this->html_safe($file['name']).'">'.
-                '<i class="bi bi-'.$icon.'"></i><span class="text-truncate">'.$this->html_safe($file['name']).'</span>'.
+            $res .= '<a class="conversation_attachment" href="#" data-src="'.$download.'&amp;imap_msg_part='.$this->html_safe($file['part']).'" title="'.$this->html_safe($file['name']).'">'.
+                '<i class="bi bi-'.conversation_attachment_icon($file).'"></i><span class="text-truncate">'.$this->html_safe($file['name']).'</span>'.
                 '<span class="conversation_attachment_size">'.$this->html_safe($file['size']).'</span></a>';
         }
         return $res.'</div>';
     }
 
-    private function menu($msg, $args, $source, $flagged, $unseen) {
-        $item = function ($action, $icon, $label, $class = '') {
-            return '<li><button class="dropdown-item'.$class.'" type="button" data-conversation-action="'.$action.'"><i class="bi bi-'.$icon.' me-2"></i>'.$this->trans($label).'</button></li>';
+    private function actions($msg, $id, $args, $flagged, $unseen) {
+        $label = function ($icon, $text) {
+            return '<i class="bi bi-'.$icon.'"></i><span class="conversation_label">'.$this->trans($text).'</span>';
         };
-        return '<div class="dropdown conversation_menu">'.
-            '<button type="button" class="conversation_icon_btn" data-bs-toggle="dropdown" aria-expanded="false" title="'.$this->trans('More').'"><i class="bi bi-three-dots"></i></button>'.
-            '<ul class="dropdown-menu dropdown-menu-end shadow-sm">'.
-            $item('read', 'envelope-open', 'Mark as read', $unseen ? '' : ' d-none').
-            $item('unread', 'envelope', 'Mark as unread', $unseen ? ' d-none' : '').
-            $item('flag', 'star', 'Flag', $flagged ? ' d-none' : '').
-            $item('unflag', 'star-fill', 'Unflag', $flagged ? '' : ' d-none').
-            $item('archive', 'archive', 'Archive').
-            '<li><hr class="dropdown-divider"></li>'.
-            '<li><a class="dropdown-item" href="'.$source.'" target="_blank" rel="noopener"><i class="bi bi-code-slash me-2"></i>'.$this->trans('Show Source').'</a></li>'.
-            '<li><a class="dropdown-item" href="'.$this->build_page_url('message', array(), true).$args.'"><i class="bi bi-box-arrow-up-right me-2"></i>'.$this->trans('Open').'</a></li>'.
-            '<li><hr class="dropdown-divider"></li>'.
-            $item('delete', 'trash', 'Delete', ' text-danger').
-            '</ul></div>';
+        $link = function ($class, $type, $icon, $text) use ($args, $label) {
+            return '<a class="'.$class.' btn btn-sm" href="'.$this->build_page_url('compose', array($type => 1), true).$args.'" title="'.$this->trans($text).'">'.$label($icon, $text).'</a>';
+        };
+        $button = function ($action, $icon, $text, $hidden = false) use ($label) {
+            return '<button type="button" class="btn btn-sm'.($hidden ? ' d-none' : '').'" data-conversation-action="'.$action.'" title="'.$this->trans($text).'">'.$label($icon, $text).'</button>';
+        };
+        $folders = function ($action, $icon, $text) use ($label) {
+            return '<div class="position-relative"><button type="button" class="btn btn-sm dropdown-toggle" data-conversation-move="'.$action.'" data-bs-toggle="dropdown" title="'.$this->trans($text).'">'.$label($icon, $text).'</button>'.
+                '<div class="move_to_location dropdown-menu"></div></div>';
+        };
+        $forward = str_replace(
+            array('dropdownMenuForward', '>'.$this->trans('Forward').'</button>'),
+            array($id.'_forward', '>'.$label('forward', 'Forward').'</button>'),
+            forward_dropdown($this, $args)
+        );
+        $source = $this->build_page_url('message_source', array(
+            'imap_msg_uid' => (int) $msg['uid'],
+            'imap_server_id' => $this->server_id,
+            'imap_folder' => bin2hex($msg['folder']),
+        ), true);
+        return '<div class="conversation_actions">'.
+            $link('reply_link', 'reply', 'reply', 'Reply').
+            $link('reply_all_link', 'reply_all', 'reply-all', 'Reply-all').
+            $forward.
+            $button('flag', 'flag', 'Flag', $flagged).
+            $button('unflag', 'flag-fill', 'Unflag', !$flagged).
+            (empty($msg['own']) ? $button('unread', 'envelope', 'Unread', $unseen).$button('read', 'envelope-open', 'Read', !$unseen) : '').
+            $button('delete', 'trash', 'Delete').
+            $folders('copy', 'copy', 'Copy').
+            $folders('move', 'folder-symlink', 'Move').
+            ($msg['folder'] === $this->get('conversation_archive_folder') ? '' : $button('archive', 'archive', 'Archive')).
+            '<a class="btn btn-sm" href="'.$source.'" target="_blank" rel="noopener" title="'.$this->trans('Show Source').'">'.$label('code-slash', 'Show Source').'</a>'.
+            '</div>';
     }
 
     private function item($msg, $position, $total, $state) {
@@ -402,12 +421,11 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
         $preview = conversation_preview($msg['preview_msg'] ?? '') ?: trim($msg['subject'] ?? '');
         list($date, $full_date) = $this->date($msg['date'] ?: $msg['internal_date']);
         $flags = $msg['flags'] ?? '';
-        $unseen = !$state['current'] && !mb_stristr($flags, 'seen');
+        $unseen = !$state['current'] && empty($msg['own']) && !mb_stristr($flags, 'seen');
         $flagged = (bool) mb_stristr($flags, 'flagged');
         $folder = bin2hex($msg['folder']);
         $id = 'conversation_'.$folder.'_'.(int) $msg['uid'];
         $args = sprintf('&amp;list_path=imap_%s_%s&amp;uid=%d', $this->server_id, $folder, $msg['uid']);
-        $source = sprintf('?page=message_source&amp;imap_msg_uid=%d&amp;imap_server_id=%s&amp;imap_folder=%s', $msg['uid'], $this->server_id, $folder);
         $classes = array('conversation_item');
         foreach (array('current', 'open', 'hidden', 'last') as $key) {
             if ($state[$key]) {
@@ -420,6 +438,9 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
         if ($flagged) {
             $classes[] = 'is_flagged';
         }
+        if (!empty($msg['own'])) {
+            $classes[] = 'is_own';
+        }
 
         $sub = '<div class="conversation_sub">'.
             ($to ? '<span class="text-truncate">'.$this->trans('to').' '.$this->html_safe($to).'</span>' : '').
@@ -428,9 +449,8 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
 
         if ($state['current']) {
             $card = '<div class="conversation_card conversation_current_card"></div>';
-            $body = '<div class="conversation_body conversation_current_body" data-loaded="1"></div>'.$this->attachments($msg, '?page=message'.$args.'&amp;imap_download_message=1');
+            $body = '<div class="conversation_body conversation_current_body" data-loaded="1"></div>'.$this->attachments($msg, $this->build_page_url('message', array(), true).$args.'&amp;imap_download_message=1');
             $actions = '<div class="conversation_actions conversation_current_actions"></div>';
-            $menu = '';
         }
         else {
             $tags = array_filter(array_map(function ($flag) {
@@ -444,21 +464,11 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
                 '<dt>'.$this->trans('Folder').'</dt><dd>'.$this->html_safe($msg['folder']).'</dd>'.
                 ($tags ? '<dt>'.$this->trans('Tags').'</dt><dd>'.$this->html_safe(implode(', ', $tags)).'</dd>' : '').
                 '</dl><div class="conversation_card_links">'.
-                '<a href="'.$this->build_page_url('message', array(), true).$args.'">'.$this->trans('All headers').'</a>'.
-                '<a href="'.$source.'" target="_blank" rel="noopener">'.$this->trans('Show Source').'</a>'.
+                '<button type="button" class="conversation_all_headers" aria-expanded="false">'.$this->trans('All headers').'</button>'.
+                '<a href="'.$this->build_page_url('message', array(), true).$args.'">'.$this->trans('Open').'</a>'.
                 '</div></div>';
-            $body = $this->body($msg['body'] ?? null).$this->attachments($msg, '?page=message'.$args.'&amp;imap_download_message=1');
-            $buttons = '';
-            foreach (array(
-                array('reply', $this->build_page_url('compose', array('reply' => 1), true), 'Reply'),
-                array('reply-all', $this->build_page_url('compose', array('reply_all' => 1), true), 'Reply-all'),
-                array('forward', $this->build_page_url('compose', array('forward' => 1), true), 'Forward'),
-            ) as list($icon, $url, $label)) {
-                $buttons .= '<a class="conversation_icon_btn" href="'.$url.$args.'" title="'.$this->trans($label).'">'.
-                    '<i class="bi bi-'.$icon.'"></i><span class="conversation_label">'.$this->trans($label).'</span></a>';
-            }
-            $actions = '<div class="conversation_actions">'.$buttons.'</div>';
-            $menu = $this->menu($msg, $args, $source, $flagged, $unseen);
+            $body = $this->body($msg['body'] ?? null).$this->attachments($msg, $this->build_page_url('message', array(), true).$args.'&amp;imap_download_message=1');
+            $actions = $this->actions($msg, $id, $args, $flagged, $unseen);
         }
 
         return '<article class="'.implode(' ', $classes).'" id="'.$id.'" data-uid="'.(int) $msg['uid'].'" data-folder="'.$folder.'" data-server-id="'.$this->server_id.'">'.
@@ -477,7 +487,6 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             '<span class="conversation_count" title="'.sprintf($this->trans('Message %d of %d'), $position, $total).'">'.$position.'/'.$total.'</span>'.
             '</div></div></div>'.
             '</div>'.
-            $menu.
             '<div class="conversation_fold conversation_detail" id="'.$id.'_detail"'.($state['open'] ? '' : ' inert').'><div>'.
             $sub.
             '<div class="conversation_details" id="'.$id.'_details"><div>'.$card.'</div></div>'.

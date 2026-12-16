@@ -85,12 +85,22 @@
   font-size: 100%;
 }
 .msg_conversation {
+  --bs-emphasis-color: var(--bs-body-color);
+  --bs-secondary-color: rgba(var(--bs-body-color-rgb), .75);
+  --bs-tertiary-bg: rgba(var(--bs-body-color-rgb), .05);
+  --bs-secondary-bg: rgba(var(--bs-body-color-rgb), .1);
+  --bs-border-color: rgba(var(--bs-body-color-rgb), .16);
+  --bs-primary-text-emphasis: var(--bs-link-color);
+  --bs-primary: var(--bs-link-color);
   --conv-av: 40px;
   --conv-gap: .875rem;
   --conv-row: 1.25rem;
+  display: flex;
+  flex-direction: column;
   font-family: var(--bs-body-font-family);
 }
 .msg_conversation .conversation_bar {
+  order: -2;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -147,18 +157,6 @@
   background: var(--bs-secondary-bg);
   color: var(--bs-emphasis-color);
 }
-.msg_conversation .conversation_menu {
-  position: absolute;
-  top: -.25rem;
-  right: -.5rem;
-}
-.msg_conversation .conversation_menu .conversation_icon_btn {
-  padding: .4rem;
-}
-.msg_conversation .conversation_menu + .conversation_detail,
-.msg_conversation .conversation_main:has(.conversation_menu) .conversation_meta {
-  padding-right: 2.25rem;
-}
 .msg_conversation .conversation_star {
   flex: none;
   font-size: .8rem;
@@ -173,16 +171,40 @@
   gap: .25rem 1rem;
   margin-top: .625rem;
 }
-.msg_conversation .conversation_card_links a:hover {
+.msg_conversation .conversation_card_links a,
+.msg_conversation .conversation_all_headers {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--bs-link-color);
+  text-decoration: none;
+}
+.msg_conversation .conversation_card_links a:hover,
+.msg_conversation .conversation_all_headers:hover {
   text-decoration: underline;
 }
-.msg_conversation .conversation_attachments {
+.msg_conversation .conversation_long_headers {
+  margin-top: .3rem;
+}
+.msg_conversation .conversation_long_headers .long_header {
+  display: grid;
+}
+.msg_conversation .conversation_nav {
+  order: -1;
+  font-size: .8125rem;
+}
+.msg_conversation .conversation_nav:has(a) {
+  margin: -.75rem 0 1.25rem;
+}
+.msg_conversation .conversation_attachments.download_link {
+  width: auto;
+  margin-left: 0;
   display: flex;
   flex-wrap: wrap;
   gap: .5rem;
   margin-top: .75rem;
 }
-.msg_conversation .conversation_attachment {
+.msg_conversation .download_link .conversation_attachment {
   display: inline-flex;
   align-items: center;
   gap: .5rem;
@@ -206,15 +228,47 @@
   flex: none;
   color: var(--bs-secondary-color);
 }
+.msg_conversation .is_own #unread_message {
+  display: none;
+}
 .msg_conversation .conversation_current_card .msg_header_block {
   border: 0 !important;
 }
-.msg_conversation .conversation_current_card .small_header,
-.msg_conversation .conversation_current_card .long_header {
+.msg_conversation .conversation_card .small_header:not(.d-none),
+.msg_conversation .conversation_card .long_header {
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  column-gap: 1rem;
   padding: .15rem 0 !important;
 }
-.msg_conversation .conversation_current_card .row {
-  --bs-gutter-x: 0;
+.msg_conversation .conversation_card .small_header:not(.d-none),
+.msg_conversation .conversation_card .long_header[style*="display: block"] {
+  display: grid !important;
+}
+.msg_conversation .conversation_card .row > * {
+  width: auto;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.msg_conversation .conversation_card .row > :first-child,
+.msg_conversation .conversation_card .row > :first-child .text-muted {
+  font-weight: 500;
+  color: var(--bs-secondary-color) !important;
+}
+.msg_conversation .conversation_current_card .msg_header_block,
+.msg_conversation .conversation_current_card .js-header_date {
+  font-size: inherit;
+  color: var(--bs-body-color) !important;
+}
+.msg_conversation .conversation_current_card .tag_icon {
+  top: .5rem;
+  right: 2.75rem;
+  font-size: 1.1rem !important;
+}
+.msg_conversation .conversation_current_card .add_contact_row {
+  background: none;
+}
+.msg_conversation .conversation_current_card .add_contact_row .bi {
+  font-size: 1.1rem !important;
 }
 .msg_conversation .conversation_current_card .msg_header_block ~ .d-flex {
   margin: .625rem 0 0 !important;
@@ -236,28 +290,48 @@
   margin-top: .625rem;
   font-size: .75rem;
 }
+.msg_conversation .conversation_current_card .msg_parts,
+.msg_conversation .conversation_current_card .msg_parts :is(table, tbody, tr, td) {
+  --bs-table-bg: transparent;
+  background-color: transparent !important;
+}
 .msg_conversation .conversation_current_body .msg_text_inner {
   min-height: 0;
   padding: 0;
   font-family: inherit;
 }
-.msg_conversation .conversation_current_actions .msg_actions > .d-flex {
-  gap: .125rem !important;
-}
-.msg_conversation .conversation_current_actions .msg_actions .btn {
-  padding: .3rem .6rem;
-  border-color: transparent !important;
+.msg_conversation .conversation_actions .btn,
+.msg_conversation .conversation_actions .disabled_link {
+  padding: .3rem .65rem;
+  border: 1px solid transparent !important;
   border-radius: 50rem;
-  background: none;
-  font-size: .875rem;
+  background: none !important;
+  font-size: .8125rem;
+  line-height: 1.3;
   color: var(--bs-secondary-color) !important;
+  transition: background-color .15s ease, color .15s ease;
 }
-.msg_conversation .conversation_current_actions .msg_actions .btn:hover,
-.msg_conversation .conversation_current_actions .msg_actions .btn.show {
-  background: var(--bs-tertiary-bg);
+.msg_conversation .conversation_actions .btn > * {
+  pointer-events: none;
+}
+.msg_conversation .conversation_actions .btn .bi {
+  margin-right: .375rem;
+}
+.msg_conversation .conversation_actions .btn:hover,
+.msg_conversation .conversation_actions .btn:focus-visible,
+.msg_conversation .conversation_actions .btn.show {
+  background: var(--bs-secondary-bg) !important;
   color: var(--bs-emphasis-color) !important;
 }
-.msg_conversation .conversation_current_actions .msg_actions .btn-outline-danger {
+.msg_conversation .conversation_actions .reply_link.btn,
+.msg_conversation .conversation_actions .reply_all_link.btn,
+.msg_conversation .conversation_actions [id$="orward"].btn {
+  border-color: var(--bs-border-color) !important;
+  color: var(--bs-body-color) !important;
+}
+.msg_conversation .conversation_actions #delete_message:hover,
+.msg_conversation .conversation_actions [data-conversation-action="delete"]:hover,
+.msg_conversation .conversation_actions .btn-outline-danger {
   color: var(--bs-danger) !important;
 }
 .msg_conversation .conversation_icon_btn {
@@ -480,7 +554,7 @@
 }
 .msg_conversation .conversation_card dl {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
+  grid-template-columns: 7.5rem minmax(0, 1fr);
   gap: .3rem 1rem;
   margin: 0;
 }
@@ -514,11 +588,15 @@
 .msg_conversation .conversation_quote_btn:hover {
   color: var(--bs-emphasis-color);
 }
-.msg_conversation .conversation_actions {
+.msg_conversation .conversation_actions,
+.msg_conversation .conversation_actions .msg_actions > .d-flex {
   display: flex;
   flex-wrap: wrap;
-  gap: .125rem;
-  margin: .5rem 0 0 -.5rem;
+  align-items: center;
+  gap: .25rem !important;
+}
+.msg_conversation .conversation_actions {
+  margin-top: .875rem;
 }
 .msg_conversation .conversation_gap {
   cursor: pointer;
@@ -582,6 +660,9 @@
   }
   .msg_conversation .conversation_label {
     display: none;
+  }
+  .msg_conversation .conversation_actions .btn .bi {
+    margin: 0;
   }
   .msg_conversation .conversation_card dl {
     grid-template-columns: 1fr;

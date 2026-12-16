@@ -1804,22 +1804,85 @@ if (!hm_exists('conversation_attachments')) {
      * Attachments of a message structure for the conversation view
      * @param array $struct message structure
      * @param int $uid message uid
+     * @param bool $embedded false to leave out images displayed in the message
      * @return array list of attachments with part, name and size
      */
-    function conversation_attachments($struct, $uid) {
+    function conversation_attachments($struct, $uid, $embedded = true) {
         $res = array();
         foreach ($struct as $part => $vals) {
             if (!is_array($vals)) {
                 continue;
             }
-            if (isset($vals['type']) && mb_strtolower($vals['type']) !== 'multipart' && !empty($vals['file_attributes'])) {
+            if (is_conversation_attachment($vals, $embedded)) {
                 $res[] = array('part' => (string) $part, 'name' => decode_fld(get_imap_part_name($vals, $uid, $part)), 'size' => get_imap_size($vals), 'type' => mb_strtolower($vals['type']));
             }
             if (!empty($vals['subs'])) {
-                $res = array_merge($res, conversation_attachments($vals['subs'], $uid));
+                $res = array_merge($res, conversation_attachments($vals['subs'], $uid, $embedded));
             }
         }
         return $res;
+    }
+}
+
+if (!hm_exists('is_conversation_attachment')) {
+    /**
+     * @param array $part message part
+     * @param bool $embedded true to accept images displayed in the message
+     * @return bool
+     */
+    function is_conversation_attachment($part, $embedded = true) {
+        $type = mb_strtolower($part['type'] ?? '');
+        if (!$type || $type === 'multipart') {
+            return false;
+        }
+        // The structure parser keeps the disposition of text parts in the md5 field
+        $disposition = array_values(array_filter(array($part['file_attributes'] ?? false, $part['disposition'] ?? false, $part['md5'] ?? false), 'is_array'))[0] ?? array();
+        $name = array_key_first($disposition);
+        $name = mb_strtolower(is_int($name) ? (string) $disposition[$name] : (string) $name);
+        if ($name === 'attachment') {
+            return true;
+        }
+        if (!$name || ($type === 'text' && empty($part['attributes']['name']))) {
+            return false;
+        }
+        return $embedded || empty($part['id']);
+    }
+}
+
+if (!hm_exists('conversation_attachment_icon')) {
+    /**
+     * Bootstrap icon of an attachment
+     * @param array $file attachment with a name and a type
+     * @return string
+     */
+    function conversation_attachment_icon($file) {
+        $icons = array(
+            'pdf' => array('pdf'),
+            'word' => array('doc', 'docx', 'odt', 'rtf'),
+            'spreadsheet' => array('xls', 'xlsx', 'ods', 'csv'),
+            'slides' => array('ppt', 'pptx', 'odp'),
+            'zip' => array('zip', 'rar', '7z', 'gz', 'tar'),
+        );
+        $extension = mb_strtolower(pathinfo($file['name'], PATHINFO_EXTENSION));
+        foreach ($icons as $icon => $extensions) {
+            if (in_array($extension, $extensions, true)) {
+                return 'file-earmark-'.$icon;
+            }
+        }
+        return array('image' => 'file-earmark-image', 'audio' => 'file-earmark-music', 'video' => 'file-earmark-play', 'text' => 'file-earmark-text')[$file['type']] ?? 'file-earmark';
+    }
+}
+
+if (!hm_exists('is_own_mail_folder')) {
+    /**
+     * Read and unread mean nothing for the messages written by the user
+     * @param string $folder folder name
+     * @param array $specials special folders of the account
+     * @return bool
+     */
+    function is_own_mail_folder($folder, $specials = array()) {
+        return in_array($folder, array_filter(array($specials['sent'] ?? '', $specials['draft'] ?? '')), true) ||
+            (bool) preg_match('/\b(sent|drafts?)\b/i', $folder);
     }
 }
 
