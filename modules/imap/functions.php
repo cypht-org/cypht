@@ -1791,10 +1791,35 @@ if (!hm_exists('conversation_preview')) {
         if (preg_match('/=[0-9A-F]{2}/', $text)) {
             $text = quoted_printable_decode(preg_replace('/=\s+/', '', $text));
         }
-        $text = preg_split('/(?:^|\s)>(?:\s|$)/', $text)[0];
-        $text = preg_replace('/\sOn\s.{0,150}\s(?:said|wrote):?\s*$/i', '', ' '.$text);
-        $text = trim(preg_replace('/\s+/u', ' ', mb_convert_encoding($text, 'UTF-8', 'UTF-8')));
+        $text = mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+        $text = preg_split('/(?:^|\s)>(?:\s|$)/u', $text)[0];
+        $text = preg_replace('/^(.*)\s(?:On|Le)\s.{0,150}\s(?:said|wrote|a\s+écrit)\s*:?\s*$/su', '$1', ' '.$text);
+        $text = trim(preg_replace('/\s+/u', ' ', $text));
         return mb_strlen($text) > 140 ? mb_substr($text, 0, 140).'...' : $text;
+    }
+}
+
+if (!hm_exists('conversation_attachments')) {
+    /**
+     * Attachments of a message structure for the conversation view
+     * @param array $struct message structure
+     * @param int $uid message uid
+     * @return array list of attachments with part, name and size
+     */
+    function conversation_attachments($struct, $uid) {
+        $res = array();
+        foreach ($struct as $part => $vals) {
+            if (!is_array($vals)) {
+                continue;
+            }
+            if (isset($vals['type']) && mb_strtolower($vals['type']) !== 'multipart' && !empty($vals['file_attributes'])) {
+                $res[] = array('part' => (string) $part, 'name' => decode_fld(get_imap_part_name($vals, $uid, $part)), 'size' => get_imap_size($vals), 'type' => mb_strtolower($vals['type']));
+            }
+            if (!empty($vals['subs'])) {
+                $res = array_merge($res, conversation_attachments($vals['subs'], $uid));
+            }
+        }
+        return $res;
     }
 }
 

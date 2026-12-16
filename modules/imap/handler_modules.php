@@ -147,6 +147,19 @@ class Hm_Handler_process_unread_on_open extends Hm_Handler_Module {
 }
 
 /**
+ * Process "conversation_view" setting for the message view page in the settings page
+ * @subpackage imap/handler
+ */
+class Hm_Handler_process_conversation_view_setting extends Hm_Handler_Module {
+    public function process() {
+        function conversation_view_callback($val) {
+            return $val;
+        }
+        process_site_setting('conversation_view', $this, 'conversation_view_callback', false, true);
+    }
+}
+
+/**
  * Process "simple message parts" setting for the message view page in the settings page
  * @subpackage imap/handler
  */
@@ -2275,6 +2288,9 @@ class Hm_Handler_imap_store_reply_details extends Hm_Handler_Module {
  */
 class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
     public function process() {
+        if (empty($this->request->post['imap_conversation']) || !$this->user_config->get('conversation_view_setting', false)) {
+            return;
+        }
         list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
         if (!$success) {
             return;
@@ -2310,12 +2326,27 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
                 $messages[] = $msg;
             }
         }
-        $messages = sort_conversation_messages($messages);
-        if (count($messages) > 1) {
-            $this->out('conversation_messages', array_slice($messages, -50));
-            $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
-            $this->out('conversation_server_id', $form['imap_server_id']);
+        $messages = array_slice(sort_conversation_messages($messages), -50);
+        if (count($messages) < 2) {
+            return;
         }
+        $text_only = $this->user_config->get('text_only_setting', false);
+        foreach (array_keys(array_slice($messages, -20, null, true)) as $index) {
+            $msg = $messages[$index];
+            if ($msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid']) {
+                $messages[$index]['attachments'] = conversation_attachments($this->get('msg_struct', array()), $msg['uid']);
+                continue;
+            }
+            list($full_struct, $struct, $text) = $mailbox->get_structured_message($msg['folder'], $msg['uid'], false, $text_only) ?: array(array(), null, null);
+            if (is_string($text) && mb_strtolower($struct['type'] ?? '') === 'text') {
+                $messages[$index]['body'] = array('text' => $text, 'subtype' => mb_strtolower($struct['subtype'] ?? 'plain'));
+            }
+            $messages[$index]['attachments'] = conversation_attachments($full_struct ?: array(), $msg['uid']);
+        }
+        $this->out('conversation_messages', $messages);
+        $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
+        $this->out('conversation_server_id', $form['imap_server_id']);
+        $this->out('conversation_mark_read', !$this->user_config->get('unread_on_open_setting', false));
     }
 }
 

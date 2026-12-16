@@ -56,9 +56,35 @@ class Hm_Test_IMAP_Conversation extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_conversation_attachments() {
+        require_once APP_PATH.'modules/core/message_functions.php';
+        $struct = array(
+            '0' => array('type' => 'multipart', 'subtype' => 'mixed', 'subs' => array(
+                '1' => array('type' => 'text', 'subtype' => 'plain', 'size' => 40),
+                '2' => array('type' => 'application', 'subtype' => 'pdf', 'size' => 2500,
+                    'file_attributes' => array('attachment' => array('filename', 'agenda.pdf'))),
+            )),
+        );
+        $this->assertEquals(
+            array(array('part' => '2', 'name' => 'agenda.pdf', 'size' => '2.5 KB', 'type' => 'application')),
+            conversation_attachments($struct, 7)
+        );
+        $this->assertEquals(array(), conversation_attachments(array(), 7));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_conversation_preview() {
         $this->assertEquals('Testing again', conversation_preview(
             'Testing again On Mon, 14 Dec 2026 21:47:20 +0000 alice723@cypht=2Etest said > Test again >=20 >=20 > On Mon'
+        ));
+        $this->assertEquals('Jeudi 14h pour moi.', conversation_preview(
+            "Jeudi 14h pour moi. Le 12/12/2026 19:53, Bob Dupont a écrit\u{a0}: > Salut à tous,"
+        ));
+        $this->assertEquals('Parfait, on part sur jeudi.', conversation_preview(
+            'Parfait, on part sur jeudi. Le 13/12/2026 10:00, Carol a écrit : > Jeudi'
         ));
         $this->assertEquals('Caf&eacute; demain ?', htmlentities(conversation_preview('Caf=C3=A9 demain ?')));
         $this->assertEquals('Hello Bob', conversation_preview(
