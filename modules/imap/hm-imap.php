@@ -1081,11 +1081,13 @@ if (!class_exists('Hm_IMAP')) {
                     $body_founded = false;
                     $flds['type_msg'] = '';
                     $bodystructure_found = false;
+                    $parts = array();
                     for ($i=0;$i<$count;$i++) {
                         if ($vals[$i] == 'BODYSTRUCTURE' && !$bodystructure_found) {
                             $bodystructure_found = true;
 
                             $struct = new Hm_IMAP_Struct(array_slice($vals, $i + 1), $this);
+                            $parts = $struct->data();
 
                             $calendar_parts = $struct->search(array('type' => 'text', 'subtype' => 'calendar'), true);
 
@@ -1218,7 +1220,9 @@ if (!class_exists('Hm_IMAP')) {
                         else {
                             $headers[$uid] = array_map(array($this, 'decode_fld'), $headers[$uid]);
                         }
-
+                        if ($attachments = conversation_attachments($parts, $uid, false)) {
+                            $headers[$uid]['attachments'] = $attachments;
+                        }
 
                     }
                 }

@@ -413,6 +413,34 @@ button {
   overflow-x: hidden;
 }
 
+html:has(> body > .cypht-layout)::-webkit-scrollbar,
+.cypht-layout ::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+html:has(> body > .cypht-layout)::-webkit-scrollbar-track,
+.cypht-layout ::-webkit-scrollbar-track,
+.cypht-layout ::-webkit-scrollbar-corner {
+  background: var(--bs-body-bg);
+}
+html:has(> body > .cypht-layout)::-webkit-scrollbar-thumb,
+.cypht-layout ::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 5px;
+  background: rgba(var(--bs-body-color-rgb), 0.2) content-box;
+}
+html:has(> body > .cypht-layout)::-webkit-scrollbar-thumb:hover,
+.cypht-layout ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(var(--bs-body-color-rgb), 0.4);
+}
+@supports not selector(::-webkit-scrollbar) {
+  html:has(> body > .cypht-layout),
+  .cypht-layout * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(var(--bs-body-color-rgb), 0.2) var(--bs-body-bg);
+  }
+}
+
 .folders,
 .inner_list {
   list-style-type: none;
@@ -1022,6 +1050,9 @@ div.unseen,
 .mobile .folder_list li {
   padding-top: 5px;
   padding-bottom: 5px;
+}
+.mobile body {
+  min-width: 0;
 }
 .mobile .content_cell {
   padding-top: 52px;

@@ -1952,10 +1952,11 @@ class Hm_Output_message_start extends Hm_Output_Module {
                 if (($key = array_search($list_name, $mb_title)) !== false) {
                     unset($mb_title[$key]);
                 }
-                $title .= '<i class="bi bi-caret-right-fill path_delim"></i>'.
-                    '<a href="'. $this->build_page_url('message_list', array('list_path' => $this->html_safe($this->get('list_path'))), true) .'">'.
+                $breadcrumb = mailbox_list_breadcrumb($this);
+                $title .= '<i class="bi '.($breadcrumb ? 'bi-chevron-right' : 'bi-caret-right-fill').' path_delim"></i>'.
+                    ($breadcrumb ?: '<a href="'. $this->build_page_url('message_list', array('list_path' => $this->html_safe($this->get('list_path'))), true) .'">'.
                     implode('<i class="bi bi-caret-right-fill path_delim"></i>',
-                    array_map( function($v) { return $this->trans($v); }, $mb_title)).'</a>';
+                    array_map( function($v) { return $this->trans($v); }, $mb_title)).'</a>');
             }
         }
         elseif ($this->get('mailbox_list_title')) {
@@ -1970,7 +1971,7 @@ class Hm_Output_message_start extends Hm_Output_Module {
                 $url_params['sort'] = $this->html_safe($this->get('list_sort'));
             }
             $url = $this->build_page_url('message_list', $url_params, true);
-            $title = '<a href="'.$url.'">'.
+            $title = mailbox_list_breadcrumb($this, array_slice($url_params, 1)) ?: '<a href="'.$url.'">'.
                 implode('<i class="bi bi-caret-right-fill path_delim"></i>',
                 array_map( function($v) { return $this->trans($v); }, $this->get('mailbox_list_title', array()))).'</a>';
         }
@@ -2129,11 +2130,18 @@ class Hm_Output_message_list_heading extends Hm_Output_Module {
             $refresh_link = '';
             $search_field = '';
         }
+        $list_title = mailbox_list_breadcrumb($this);
+        if (!$list_title) {
+            $list_title = implode('<i class="bi bi-caret-right-fill path_delim"></i>', array_map(function($v) { return $this->trans($v); },
+                $this->get('mailbox_list_title', array())));
+        }
+        elseif ($this->get('list_page', 0) > 1) {
+            $list_title .= '<i class="bi bi-chevron-right path_delim"></i><span>'.sprintf($this->trans('Page %d'), $this->get('list_page')).'</span>';
+        }
         $res = '';
-        $res .= '<div class="message_list p-0 '.$this->html_safe($this->get('list_path')).'_list"><div class="content_title d-flex flex-wrap justify-content-between px-3 align-items-center">';
-        $res .= '<div class="d-flex align-items-center gap-1 flex-wrap mb-2 mb-md-0">' . message_controls($this).'<div class="mailbox_list_title ms-2">'.
-            implode('<i class="bi bi-caret-right-fill path_delim"></i>', array_map( function($v) { return $this->trans($v); },
-                $this->get('mailbox_list_title', array()))).'</div>';
+        $class = rtrim($this->html_safe($this->get('list_path')).'_list '.$this->html_safe($this->get('message_list_class', '')));
+        $res .= '<div class="message_list p-0 '.$class.'"><div class="content_title d-flex flex-wrap justify-content-between px-3 align-items-center">';
+        $res .= '<div class="d-flex align-items-center gap-1 flex-wrap mb-2 mb-md-0">' . message_controls($this).'<div class="mailbox_list_title ms-2">'.$list_title.'</div>';
         if (!$this->get('is_mobile') && mb_substr((string) $this->get('list_path'), 0, 5) != 'imap_') {
             $res .= combined_sort_dialog($this);
         }

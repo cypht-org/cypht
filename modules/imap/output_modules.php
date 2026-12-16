@@ -26,6 +26,11 @@ class Hm_Output_imap_custom_controls extends Hm_Output_Module {
                 'seen' => $this->trans('Read'), 'flagged' => $this->trans('Flagged'),
                 'unflagged' => $this->trans('Unflagged'), 'answered' => $this->trans('Answered'),
                 'unanswered' => $this->trans('Unanswered'));
+            if ($this->get('conversation_list_own')) {
+                $opts = array_filter($opts, function($name) use ($filter) {
+                    return $name === $filter || !in_array($name, array('seen', 'unseen'), true);
+                }, ARRAY_FILTER_USE_KEY);
+            }
 
             $default_sort_order = $this->get('default_sort_order');
             if ($default_sort_order == 'arrival') {
@@ -328,7 +333,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
     }
 
     private function avatar($sender, $class) {
-        $hue = crc32(mb_strtolower($sender['email'] ?: $sender['name'])) % 360;
+        $hue = conversation_avatar_hue($sender['email'] ?: $sender['name']);
         return '<span class="'.$class.'" style="background-color: hsl('.$hue.', 52%, 44%)">'.
             $this->html_safe(mb_strtoupper(mb_substr($sender['name'], 0, 1))).'</span>';
     }
@@ -1188,8 +1193,8 @@ class Hm_Output_move_copy_controls extends Hm_Output_Module {
         if ($this->get('move_copy_controls', false)) {
             $res = '<span class="ctr_divider"></span> <div class="d-flex align-items-start gap-1 dropdown"><a class="imap_move disabled_input btn btn-sm btn-secondary no_mobile" href="#" data-action="copy" data-bs-toggle="dropdown">'.$this->trans('Copy').'</a>';
             $res .= '<a class="imap_move disabled_input btn btn-sm btn-secondary no_mobile" data-bs-toggle="dropdown" href="#" data-action="move">'.$this->trans('Move').'</a>';
-            $res .= '<a class="imap_move disabled_input text-decoration-none btn btn-outline-secondary btn-sm on_mobile" href="#" data-action="copy">'.$this->trans('Copy').'</a>';
-            $res .= '<a class="imap_move disabled_input text-decoration-none btn btn-outline-secondary btn-sm on_mobile" href="#" data-action="move">'.$this->trans('Move').'</a>';
+            $res .= '<a class="imap_move disabled_input text-decoration-none btn btn-outline-secondary btn-sm on_mobile" href="#" data-action="copy" data-bs-toggle="dropdown">'.$this->trans('Copy').'</a>';
+            $res .= '<a class="imap_move disabled_input text-decoration-none btn btn-outline-secondary btn-sm on_mobile" href="#" data-action="move" data-bs-toggle="dropdown">'.$this->trans('Move').'</a>';
             $res .= '<div class="move_to_location dropdown-menu" data-bs-auto-close="outside"></div>';
             $res .= '<input type="hidden" class="move_to_type" value="" />';
             $res .= '<input type="hidden" class="move_to_string1" value="'.$this->trans('Move to ...').'" />';

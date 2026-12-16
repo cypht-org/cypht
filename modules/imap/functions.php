@@ -110,6 +110,9 @@ function prepare_imap_message_list($msgs, $mod, $type) {
     if ($mod->get('is_mobile')) {
         $style = 'news';
     }
+    if ($mod->get('conversation_list')) {
+        $style = 'email';
+    }
     $res = format_imap_message_list($msgs, $mod, $type, $style);
     $mod->out('formatted_message_list', $res);
 }}
@@ -227,6 +230,8 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
     $list_sort = $output_module->get('list_sort', $output_module->get('default_sort_order'));
     $list_filter = $output_module->get('list_filter');
     $list_keyword = $output_module->get('list_keyword');
+    $conversation_list = $output_module->get('conversation_list');
+    $show_recipients = $parent_list == 'sent' || $output_module->get('conversation_list_own');
     foreach($msg_list as $msg) {
         $row_class = 'email';
         $icon = 'env_open';
@@ -251,7 +256,7 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
             $type_msg = $msg['type_msg'];
         }
     
-        if ($parent_list == 'sent') {
+        if ($show_recipients) {
             $icon = 'sent';
             $from = $msg['to'];
         }
@@ -261,7 +266,7 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
         $from = format_imap_from_fld(is_array($from) ? implode(', ', $from) : $from);
         $nofrom = '';
         if (!trim($from)) {
-            $from = '[No From]';
+            $from = $output_module->get('conversation_list_own') ? $output_module->trans('[No Recipient]') : '[No From]';
             $nofrom = ' nofrom';
         }
         $is_snoozed = !empty($msg['x_snoozed']) && hex2bin($msg['folder']) == 'Snoozed';
@@ -345,6 +350,14 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
         if ($inReplyTo) {
             $inReplyTo = str_replace(['<', '>'], '', trim($inReplyTo));
         }
+        $data = array();
+        if ($conversation_list) {
+            $preview_msg = conversation_preview($preview_msg);
+            $data = conversation_row_data($msg, $show_recipients || trim($msg['x_auto_bcc'] ?? '') === 'cypht');
+            if (!empty($msg['attachments'])) {
+                $data['attachments'] = conversation_row_attachments($msg, $output_module);
+            }
+        }
 
         if ($style == 'news') {
             $res[$id] = message_list_row(array(
@@ -361,7 +374,8 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
                 $output_module,
                 $row_class,
                 $msgId,
-                $inReplyTo
+                $inReplyTo,
+                $data
             );
         }
         else {
@@ -379,7 +393,8 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
                 $output_module,
                 $row_class,
                 $msgId,
-                $inReplyTo
+                $inReplyTo,
+                $data
             );
         }
     }
@@ -1796,6 +1811,64 @@ if (!hm_exists('conversation_preview')) {
         $text = preg_replace('/^(.*)\s(?:On|Le)\s.{0,150}\s(?:said|wrote|a\s+écrit)\s*:?\s*$/su', '$1', ' '.$text);
         $text = trim(preg_replace('/\s+/u', ' ', $text));
         return mb_strlen($text) > 140 ? mb_substr($text, 0, 140).'...' : $text;
+    }
+}
+
+if (!hm_exists('conversation_avatar_hue')) {
+    /**
+     * Color of the avatar of a contact
+     * @param string $contact email address or name
+     * @return int
+     */
+    function conversation_avatar_hue($contact) {
+        return crc32(mb_strtolower(trim($contact))) % 360;
+    }
+}
+
+if (!hm_exists('conversation_row_data')) {
+    /**
+     * Data attributes used to group the rows of a message list by conversation
+     * @param array $msg message list row
+     * @param bool $sent true when the row shows the recipients instead of the sender
+     * @return array
+     */
+    function conversation_row_data($msg, $sent = false) {
+        $contact = $sent ? ($msg['to'] ?? '') : ($msg['from'] ?? '');
+        $contact = process_address_fld(is_array($contact) ? implode(', ', $contact) : $contact);
+        $contact = reset($contact) ?: array('label' => '', 'email' => '');
+        $ids = conversation_message_ids(array(
+            'references' => $msg['references'] ?? '',
+            'in-reply-to' => $msg['in_reply_to'] ?? '',
+            'message-id' => $msg['message_id'] ?? '',
+        ));
+        return array(
+            'references' => str_replace(array('<', '>'), '', implode(' ', $ids)),
+            'hue' => conversation_avatar_hue(trim($contact['email']) ?: $contact['label']),
+        );
+    }
+}
+
+if (!hm_exists('conversation_row_attachments')) {
+    /**
+     * Attachments of a message list row
+     * @param array $msg message list row
+     * @param object $output_mod Hm_Output_Module
+     * @return string JSON list of attachments with name, size, icon and download url
+     */
+    function conversation_row_attachments($msg, $output_mod) {
+        return json_encode(array_map(function ($file) use ($msg, $output_mod) {
+            return array(
+                'name' => $file['name'],
+                'size' => $file['size'],
+                'icon' => conversation_attachment_icon($file),
+                'url' => $output_mod->build_page_url('message', array(
+                    'list_path' => sprintf('imap_%s_%s', $msg['server_id'], $msg['folder']),
+                    'uid' => $msg['uid'],
+                    'imap_download_message' => 1,
+                    'imap_msg_part' => $file['part'],
+                )),
+            );
+        }, $msg['attachments']), JSON_INVALID_UTF8_SUBSTITUTE);
     }
 }
 

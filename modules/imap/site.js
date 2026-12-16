@@ -440,7 +440,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
                     } else {
                         Hm_Utils.tbody().append(row);
                     }
-                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim()) {
+                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim() || ['data-references', 'data-attachments'].some(name => tableRow.attr(name) !== row.attr(name))) {
                     tableRow.replaceWith(row);
                 }
             }
@@ -480,6 +480,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
 
 var setup_imap_folder_page = async function(listPath, listPage = 1) {
     const store = new Hm_MessagesStore(listPath, listPage, `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
+    setupConversationList();
     $('.remove_source').on("click", remove_imap_combined_source);
     $('.add_source').on("click", add_imap_combined_source);
     $('.refresh_link').on("click", function(e) {

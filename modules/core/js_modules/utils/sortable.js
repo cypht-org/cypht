@@ -67,7 +67,8 @@ function handleMessagesDragAndDrop() {
                 selectedRows.push(movingElement);
             }
     
-            const movingIds = selectedRows.map(row => row.className.split(' ')[0]);
+            const movingRows = window.withConversationMembers ? withConversationMembers(selectedRows) : selectedRows;
+            const movingIds = movingRows.map(row => row.className.split(' ')[0]);
     
             Hm_Ajax.request(
                 [{'name': 'hm_ajax_hook', 'value': 'ajax_imap_move_copy_action'},

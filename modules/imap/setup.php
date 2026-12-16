@@ -91,6 +91,7 @@ add_handler('search', 'imap_message_list_type', true, 'imap', 'message_list_type
 
 /* message list pages */
 add_handler('message_list', 'imap_message_list_type', true, 'imap', 'message_list_type', 'after');
+add_handler('message_list', 'conversation_list', true, 'imap', 'message_list_type', 'after');
 add_output('message_list', 'imap_custom_controls', true, 'imap', 'message_list_heading', 'before');
 add_output('message_list', 'move_copy_controls', true, 'imap', 'message_list_heading', 'before');
 add_output('message_list', 'snooze_msg_control', true, 'imap', 'imap_custom_controls', 'after');
@@ -174,6 +175,7 @@ add_handler('ajax_imap_message_list', 'imap_message_list_type', true);
 add_handler('ajax_imap_message_list', 'load_imap_servers_from_config',  true);
 add_handler('ajax_imap_message_list', 'imap_oauth2_token_check', true);
 add_handler('ajax_imap_message_list', 'close_session_early',  true, 'core');
+add_handler('ajax_imap_message_list', 'conversation_list', true);
 add_handler('ajax_imap_message_list', 'imap_message_list',  true);
 add_handler('ajax_imap_message_list', 'save_imap_cache',  true);
 add_output('ajax_imap_message_list', 'filter_data', true);
@@ -258,6 +260,7 @@ add_handler('ajax_imap_folder_display', 'load_imap_servers_from_config',  true);
 add_handler('ajax_imap_folder_display', 'message_list_type', true, 'core');
 add_handler('ajax_imap_folder_display', 'imap_message_list_type', true);
 add_handler('ajax_imap_folder_display', 'imap_oauth2_token_check', true);
+add_handler('ajax_imap_folder_display', 'conversation_list', true);
 add_handler('ajax_imap_folder_display', 'imap_folder_page',  true);
 add_handler('ajax_imap_folder_display', 'save_imap_cache',  true);
 add_handler('ajax_imap_folder_display', 'close_session_early',  true, 'core');
