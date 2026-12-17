@@ -293,12 +293,12 @@ class Hm_Mailbox {
      * Get messages in a folder applying filters, sorting and pagination
      * @return array - [total results found, results for a single page]
      */
-    public function get_messages($folder, $sort, $reverse, $flag_filter, $offset=0, $limit=50, $keyword=false, $trusted_senders=[], $include_preview = false, $active_body_structure = true) {
+    public function get_messages($folder, $sort, $reverse, $flag_filter, $offset=0, $limit=50, $keyword=false, $trusted_senders=[], $include_preview = false, $active_body_structure = true, $conversation_limit = 0) {
         if (! $this->select_folder($folder)) {
             return [0, []];
         }
         if ($this->is_imap()) {
-            $messages = $this->connection->get_mailbox_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
+            $messages = $this->connection->get_mailbox_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure, $conversation_limit);
         } else {
             $messages = $this->connection->get_messages($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
             $folder = $this->selected_folder['id'];
@@ -624,31 +624,19 @@ class Hm_Mailbox {
     }
 
     /**
-     * Find the messages of a folder linked to the given message ids (IMAP only)
-     * @param string $folder folder name
-     * @param array $ids message ids, angle brackets included
-     * @return array list of UIDs
-     */
-    public function search_conversation($folder, $ids) {
-        if ($this->type !== self::TYPE_IMAP || ! $this->select_folder($folder)) {
-            return [];
-        }
-        return $this->connection->search_message_ids($ids);
-    }
-
-    /**
      * Get the messages of the conversation a message belongs to
      * @param string $folder folder of the message
      * @param string $msg_id message UID
-     * @param array $skip_folders folders to leave out
+     * @param array $specials special folders of the account, to look there first
      * @return array list of messages with a folder key, the ones of the given folder first
      */
-    public function get_conversation($folder, $msg_id, $skip_folders = []) {
+    public function get_conversation($folder, $msg_id, $specials = []) {
         if (! $this->authed()) {
             return [];
         }
+        $skip_folders = array_filter([$specials['trash'] ?? '', $specials['junk'] ?? '']);
         if ($this->type !== self::TYPE_IMAP) {
-            $messages = array_filter($this->connection->get_conversation($msg_id, $folder), function($msg) use ($folder, $skip_folders) {
+            $messages = array_filter($this->connection->get_conversation([$msg_id], $folder), function($msg) use ($folder, $skip_folders) {
                 return $msg['folder'] === $folder || ! in_array($msg['folder'], $skip_folders, true);
             });
             usort($messages, function($a, $b) use ($folder) {
@@ -656,28 +644,133 @@ class Hm_Mailbox {
             });
             return $messages;
         }
-        $ids = conversation_message_ids($this->get_message_headers($folder, $msg_id) ?: []);
-        if (! $ids) {
+        $messages = $this->get_folder_messages($folder, [$msg_id], true, false);
+        $folders = $this->get_conversation_folders($messages, $specials);
+        if (! $this->get_all_mail_folder($messages)) {
+            foreach ($this->get_folders() ?: [] as $name => $details) {
+                if (empty($details['noselect']) && ! in_array($name, $skip_folders, true)) {
+                    $folders[] = $name;
+                }
+            }
+        }
+        return array_merge($messages, $this->find_related_messages($folder, $messages, $folders, 50, 20, true));
+    }
+
+    /**
+     * @return bool true when the server can group the messages of an IMAP folder by conversation
+     */
+    public function supports_threads() {
+        return $this->type === self::TYPE_IMAP && ($this->connection->is_supported('THREAD=REFS') || $this->connection->is_supported('THREAD=REFERENCES'));
+    }
+
+    /**
+     * Get the other messages of the conversations of a message list
+     * @param string $folder folder of the messages
+     * @param array $messages message list rows
+     * @param array $specials special folders of the account
+     * @param int $limit messages per conversation
+     * @return array list of messages with a folder key
+     */
+    public function get_related_messages($folder, $messages, $specials = [], $limit = 20) {
+        if (! $messages || ! $this->authed()) {
             return [];
         }
-        $folders = [$folder];
-        foreach ($this->get_folders() ?: [] as $name => $details) {
-            if (empty($details['noselect']) && $name !== $folder && ! in_array($name, $skip_folders, true)) {
-                $folders[] = $name;
-            }
+        $uids = array_column($messages, 'uid');
+        if ($this->type !== self::TYPE_IMAP) {
+            return array_filter($this->connection->get_conversation($uids, $folder, $uids), function($msg) use ($folder, $uids) {
+                return $msg['folder'] !== $folder || ! in_array($msg['uid'], $uids);
+            });
         }
+        $all_mail = $this->get_all_mail_folder($messages);
+        $folders = $all_mail ? [$all_mail] : $this->get_conversation_folders($messages, $specials);
+        return $this->find_related_messages($folder, $messages, $folders, $limit, 4);
+    }
+
+    private function find_related_messages($folder, $messages, $folders, $limit, $max_ids, $include_preview = false) {
+        $folders = array_diff(array_unique($folders), [$folder]);
+        $uids = array_column($messages, 'uid');
+        $related = [];
+        $threads = $this->select_folder($folder) ? $this->connection->get_threads() : false;
+        if ($threads === false) {
+            array_unshift($folders, $folder);
+        } else {
+            $found = [];
+            $lookup = array_flip($uids);
+            foreach ($threads as $thread) {
+                $thread = array_flip($thread);
+                if ($listed = count(array_intersect_key($thread, $lookup))) {
+                    $others = array_keys(array_diff_key($thread, $lookup));
+                    rsort($others);
+                    $found = array_merge($found, array_slice($others, 0, max(1, $limit + 1 - $listed)));
+                }
+            }
+            $related = $this->get_folder_messages($folder, $found, $include_preview);
+        }
+        $gmail_threads = array_filter(array_unique(array_column($messages, 'google_thread_id')), 'ctype_digit');
+        if ($gmail_threads) {
+            $query = join_search_criteria(array_map(function($id) { return 'X-GM-THRID '.$id; }, $gmail_threads));
+            return array_merge($related, $this->search_folder_messages($folders, $query, [$folder => $uids], $limit, $include_preview));
+        }
+        $messages = array_merge($messages, $related);
+        $query = message_ids_search_query(conversation_search_ids($messages, $max_ids));
+        $found = $this->search_folder_messages($folders, $query, [$folder => $uids], $limit, $include_preview);
+        $related = array_merge($related, $found);
+
+        $ids = array_diff($this->get_parent_ids($found), ...array_map('conversation_row_ids', array_values($messages)));
+        if ($ids) {
+            $known = [$folder => $uids];
+            foreach ($related as $msg) {
+                $known[$msg['folder']][] = $msg['uid'];
+            }
+            if ($threads !== false) {
+                $folders[] = $folder;
+            }
+            $related = array_merge($related, $this->search_folder_messages($folders, message_ids_search_query($ids), $known, $limit, $include_preview));
+        }
+        return $related;
+    }
+
+    private function search_folder_messages($folders, $query, $known, $limit, $include_preview) {
         $messages = [];
+        $results = $this->connection->search_mailboxes(array_values($folders), $query);
         foreach ($folders as $name) {
-            $uids = $this->search_conversation($name, $ids);
-            if (! $uids) {
-                continue;
-            }
-            foreach ($this->get_message_list($name, $uids, true, true) as $msg) {
-                $msg['folder'] = $name;
-                $messages[] = $msg;
-            }
+            $found = array_diff($results[$name] ?? [], $known[$name] ?? []);
+            rsort($found);
+            $messages = array_merge($messages, $this->get_folder_messages($name, array_slice($found, 0, 10 * $limit), $include_preview));
         }
         return $messages;
+    }
+
+    private function get_parent_ids($messages) {
+        return array_merge([], ...array_map(function($msg) {
+            return parse_message_ids(($msg['references'] ?? '').' '.($msg['in_reply_to'] ?? ''));
+        }, array_values($messages)));
+    }
+
+    private function get_folder_messages($folder, $uids, $include_preview, $exclude_auto_bcc = true) {
+        if (! $uids) {
+            return [];
+        }
+        return array_map(function($msg) use ($folder) {
+            return array_merge($msg, ['folder' => $folder]);
+        }, array_values($this->get_message_list($folder, $uids, $exclude_auto_bcc, $include_preview)));
+    }
+
+    private function get_conversation_folders($messages, $specials) {
+        $exposed = $this->connection->get_special_use_mailboxes();
+        $folders = ['INBOX'];
+        foreach (['sent', 'archive'] as $type) {
+            $folders[] = ($specials[$type] ?? '') ?: ($exposed[$type] ?? '');
+        }
+        $folders[] = $this->get_all_mail_folder($messages);
+        return array_filter($folders);
+    }
+
+    private function get_all_mail_folder($messages) {
+        if (! array_filter(array_column($messages, 'google_thread_id'))) {
+            return '';
+        }
+        return $this->connection->get_special_use_mailboxes()['all'] ?? '';
     }
 
     public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true, $include_preview = false) {

@@ -36,9 +36,12 @@ function conversationRowTime(row) {
     return date || row.querySelector('.msg_timestamp')?.value * 1000 || 0;
 }
 
+function conversationSentTime(row) {
+    return new Date(row.querySelector('input.date')?.value).getTime() || row.querySelector('.msg_timestamp')?.value * 1000 || 0;
+}
+
 function compareConversationRows(a, b) {
-    const sent = (row) => new Date(row.querySelector('input.date')?.value).getTime() || 0;
-    return conversationRowTime(a) - conversationRowTime(b) || sent(a) - sent(b);
+    return conversationRowTime(a) - conversationRowTime(b) || conversationSentTime(a) - conversationSentTime(b);
 }
 
 function conversationListSort() {
@@ -58,7 +61,8 @@ function groupConversationRows(rows) {
         const server = conversationRowId(row).split('_')[1];
         const ids = [row.dataset.msgId, row.dataset.inReplyTo, row.dataset.references].join(' ').split(/[\s,<>]+/);
         const key = '#' + index;
-        [key, ...ids.filter(Boolean).map(id => server + ' ' + id)].forEach((id) => {
+        const thread = row.dataset.thread ? ['thread ' + row.dataset.thread] : [];
+        [key, ...[...thread, ...ids.filter(Boolean)].map(id => server + ' ' + id)].forEach((id) => {
             if (!parents.has(id)) {
                 parents.set(id, id);
             }
@@ -122,20 +126,37 @@ function conversationGroupTitle(time) {
     return days < 7 ? hm_trans('This week') : hm_trans('Older');
 }
 
-function conversationNames(members) {
-    const names = [...new Set(members.map(row => row.querySelector('.from')?.textContent.trim()).filter(Boolean))];
+function conversationMessages(members) {
+    const messages = new Map(members.map(row => [row.dataset.msgId || conversationRowId(row), {
+        name: row.querySelector('.from')?.textContent.trim(),
+        initial: row.querySelector('.from:not(.nofrom)')?.textContent.trim(),
+        hue: row.dataset.hue,
+        time: conversationSentTime(row),
+        files: row.dataset.attachments ? JSON.parse(row.dataset.attachments) : []
+    }]));
+    members.flatMap(row => row.dataset.related ? JSON.parse(row.dataset.related) : []).forEach((message) => {
+        if (!messages.has(message.id)) {
+            messages.set(message.id, {...message, initial: message.name, time: message.time * 1000});
+        }
+    });
+    return [...messages.values()].sort((a, b) => a.time - b.time);
+}
+
+function conversationNames(messages) {
+    const names = [...new Set(messages.map(message => message.name).filter(Boolean))];
     const short = names.length > 1 ? names.map(name => /[,@]/.test(name) ? name : name.split(/\s+/)[0]) : names;
     return {short: short.join(', '), full: names.join(', ')};
 }
 
-function conversationAvatars(members, lead) {
+function conversationAvatars(messages, lead) {
     const cell = conversationElement('td', 'conversation_cell conversation_row_avatars');
     cell.setAttribute('aria-hidden', 'true');
-    const other = [...members].reverse().find(row => row.dataset.hue !== lead.dataset.hue);
-    [lead, other].filter(Boolean).forEach((row) => {
-        const name = row.querySelector('.from:not(.nofrom)')?.textContent.trim() || '?';
+    const first = {hue: lead.dataset.hue, initial: lead.querySelector('.from:not(.nofrom)')?.textContent.trim()};
+    const other = [...messages].reverse().find(message => message.name && String(message.hue) !== first.hue);
+    [first, other].filter(Boolean).forEach((message) => {
+        const name = message.initial || '?';
         const avatar = conversationElement('span', 'conversation_row_avatar', [...name.replace(/^["'\[(]+/, '')][0]?.toUpperCase() || '?');
-        avatar.style.backgroundColor = `hsl(${parseInt(row.dataset.hue, 10) || 0}, 52%, 44%)`;
+        avatar.style.backgroundColor = `hsl(${parseInt(message.hue, 10) || 0}, 52%, 44%)`;
         cell.append(avatar);
     });
     return cell;
@@ -179,11 +200,6 @@ function conversationStatus(members, files) {
         cell.append(conversationIcon('flag-fill', hm_trans('Flagged'), 'conversation_row_flag'));
     }
     return cell;
-}
-
-function conversationFiles(members) {
-    const messages = new Map([...members].reverse().map(row => [row.dataset.msgId || conversationRowId(row), row]));
-    return [...messages.values()].flatMap(row => row.dataset.attachments ? JSON.parse(row.dataset.attachments) : []);
 }
 
 function conversationAttachments(files) {
@@ -253,8 +269,9 @@ function renderConversation(members, index) {
     const ordered = [...members].sort(compareConversationRows);
     const lead = ordered[ordered.length - 1];
     const checked = members.some(row => row.querySelector('input[type=checkbox]')?.checked);
-    const count = new Set(members.map(row => row.dataset.msgId || conversationRowId(row))).size;
-    const names = conversationNames(ordered);
+    const messages = conversationMessages(ordered);
+    const count = messages.length + (members.some(row => row.dataset.more) ? '+' : '');
+    const names = conversationNames(messages);
 
     members.forEach((row) => {
         row.dataset.conversation = index;
@@ -277,7 +294,7 @@ function renderConversation(members, index) {
     }
     label.title = names.full;
     people.append(label);
-    if (count > 1) {
+    if (messages.length > 1) {
         const total = conversationElement('span', 'conversation_row_count', count);
         total.title = hm_trans('%d messages').replace('%d', count);
         people.append(total);
@@ -286,8 +303,8 @@ function renderConversation(members, index) {
             text.data = text.data.replace(/^\s*(?:(?:re|aw|sv|tr|fwd?)\s*:\s*)+(?=\S)/i, '');
         }
     }
-    const files = conversationFiles(ordered);
-    lead.append(conversationAvatars(ordered, lead), conversationFlag(members), people, conversationTime(conversationRowTime(lead)), conversationStatus(members, files));
+    const files = [...messages].reverse().flatMap(message => message.files);
+    lead.append(conversationAvatars(messages, lead), conversationFlag(members), people, conversationTime(conversationRowTime(lead)), conversationStatus(members, files));
     if (files.length) {
         lead.append(conversationAttachments(files));
     }

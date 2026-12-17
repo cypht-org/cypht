@@ -556,12 +556,16 @@ if (!class_exists('Hm_IMAP')) {
             $folders = array();
             $types = array('trash', 'sent', 'flagged', 'all', 'junk', 'archive', 'drafts');
             $command = 'LIST (SPECIAL-USE) "" "*"'."\r\n";
+            $cache = $type ? false : $this->check_cache($command);
+            if ($cache !== false) {
+                return $cache;
+            }
             $this->send_command($command);
             $res = $this->get_response(false, true);
             foreach ($res as $row) {
                 foreach ($row as $atom) {
                     if (in_array(mb_strtolower(mb_substr($atom, 1)), $types, true)) {
-                        $folder = array_pop($row);
+                        $folder = $this->utf7_decode(array_pop($row));
                         $name = mb_strtolower(mb_substr($atom, 1));
                         if ($type && $type == $name) {
                             return array($name => $folder);
@@ -571,7 +575,7 @@ if (!class_exists('Hm_IMAP')) {
                     }
                 }
             }
-            return $folders;
+            return $type ? $folders : $this->cache_return_val($folders, $command);
         }
 
         /**
@@ -1549,37 +1553,69 @@ if (!class_exists('Hm_IMAP')) {
         }
 
         /**
-         * Find the messages of the selected mailbox linked to the given message ids
-         * @param array $ids message ids, angle brackets included
-         * @return array list of UIDs
+         * Use the THREAD extension to find the conversations of the selected mailbox
+         * @return array|false lists of UIDs, without the messages that are alone, or false when not supported
          */
-        public function search_message_ids($ids) {
-            $query = message_ids_search_query($ids);
-            if (!$query) {
-                return array();
+        public function get_threads() {
+            $algorithm = $this->is_supported('THREAD=REFS') ? 'REFS' : 'REFERENCES';
+            if (!$this->is_supported('THREAD='.$algorithm)) {
+                return false;
             }
-            $command = 'UID SEARCH '.$query." NOT DELETED\r\n";
+            $command = 'UID THREAD '.$algorithm." US-ASCII UNDELETED\r\n";
             $cache = $this->check_cache($command);
             if ($cache !== false) {
                 return $cache;
             }
             $this->send_command($command);
-            $result = $this->get_response(false, true);
-            $res = array();
-            if ($this->check_response($result, true)) {
-                array_pop($result);
-                foreach ($result as $vals) {
-                    if (in_array('SEARCH', $vals, true)) {
-                        foreach ($vals as $v) {
-                            if (ctype_digit((string) $v)) {
-                                $res[] = $v;
-                            }
+            $result = $this->get_response(false, true, 8192, true);
+            if (!$this->check_response($result, true)) {
+                return false;
+            }
+            $threads = array();
+            foreach ($result as $vals) {
+                if (mb_strtoupper($vals[1] ?? '') == 'THREAD') {
+                    $threads = array_merge($threads, $this->parse_thread_response(implode(' ', array_slice($vals, 2)), $algorithm == 'REFERENCES'));
+                }
+            }
+            return $this->cache_return_val($threads, $command);
+        }
+
+        /**
+         * Run the same search in several mailboxes without waiting for each response
+         * @param array $mailboxes mailbox names
+         * @param string $query search criteria
+         * @return array list of UIDs for each mailbox with results
+         */
+        public function search_mailboxes($mailboxes, $query) {
+            $found = array();
+            $mailboxes = array_filter($query ? $mailboxes : array(), function ($name) {
+                return $this->is_clean($name, 'mailbox');
+            });
+            foreach (array_chunk($mailboxes, 20) as $names) {
+                $number = $this->command_count;
+                foreach ($names as $name) {
+                    $this->send_command('EXAMINE "'.$this->utf7_encode(str_replace('"', '\"', $name)).'"'."\r\n");
+                    $this->send_command('UID SEARCH '.$query." NOT DELETED\r\n");
+                }
+                $this->current_command = false;
+                $this->command_count = $number;
+                foreach ($names as $name) {
+                    $this->command_count++;
+                    $selected = $this->check_response($this->get_response(false, true), true, false);
+                    $this->command_count++;
+                    $result = $this->get_response(false, true);
+                    if (!$selected || !$this->check_response($result, true, false)) {
+                        continue;
+                    }
+                    foreach ($result as $vals) {
+                        if (mb_strtoupper($vals[1] ?? '') == 'SEARCH' && count($vals) > 2) {
+                            $found[$name] = array_merge($found[$name] ?? array(), array_slice($vals, 2));
                         }
                     }
                 }
-                return $this->cache_return_val($res, $command);
+                $this->selected_mailbox = false;
             }
-            return $res;
+            return $found;
         }
 
         /**
@@ -2645,7 +2681,7 @@ if (!class_exists('Hm_IMAP')) {
          * @return array list of headers
          */
 
-        public function get_mailbox_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false, $trusted_senders=array(), $include_preview = false, $active_body_structure = true) {
+        public function get_mailbox_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false, $trusted_senders=array(), $include_preview = false, $active_body_structure = true, $conversation_limit = 0) {
             $result = array();
 
             /* select the mailbox if need be */
@@ -2686,8 +2722,14 @@ if (!class_exists('Hm_IMAP')) {
             }
             $total = count($uids);
 
+            $threads = $conversation_limit && $limit ? $this->get_threads() : false;
+            if ($threads) {
+                $oldest_first = !$rev && in_array($sort, array('ARRIVAL', 'DATE'), true);
+                list($total, $uids) = conversation_page_uids($uids, $threads, $offset, $limit, $conversation_limit, $oldest_first);
+            }
+
             /* reduce to one page */
-            if ($limit) {
+            elseif ($limit) {
                 $uids = array_slice($uids, $offset, $limit, true);
             }
 

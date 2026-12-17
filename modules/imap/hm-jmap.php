@@ -594,16 +594,16 @@ class Hm_JMAP {
     }
 
     /**
-     * Get the messages of the thread a message belongs to, except the ones in Trash and Junk
-     * @param string $uid message uid
-     * @param string $mailbox mailbox of the message
+     * Get the messages of the threads some messages belong to, except the ones in Trash and Junk
+     * @param array $uids message uids
+     * @param string $mailbox mailbox of the messages
      * @return array list of messages with a folder key
      */
-    public function get_conversation($uid, $mailbox) {
+    public function get_conversation($uids, $mailbox) {
         $methods = array(
             array('Email/get', array(
                 'accountId' => $this->account_id,
-                'ids' => array($uid),
+                'ids' => array_values($uids),
                 'properties' => array('threadId')
             ), 'gce'),
             array('Thread/get', array(
@@ -952,7 +952,7 @@ class Hm_JMAP {
             array_merge(array('accountId' => $this->account_id), $ids, array(
                 'properties' => array_merge(array('receivedAt', 'sender', 'replyTo', 'sentAt', 'hasAttachment',
                     'size', 'keywords', 'id', 'subject', 'from', 'to', 'messageId', 'inReplyTo', 'references',
-                    'preview', 'bodyStructure'), $properties)
+                    'preview', 'bodyStructure', 'threadId'), $properties)
             )),
             'gml'
         );
@@ -990,6 +990,7 @@ class Hm_JMAP {
             'references' => $this->format_message_ids($msg['references'] ?? null),
             'in_reply_to' => $this->format_message_ids($msg['inReplyTo'] ?? null),
             'message_id' => $this->format_message_ids($msg['messageId'] ?? null),
+            'thread' => $msg['threadId'] ?? '',
             'preview_msg' => $msg['preview'] ?? '',
             'x_auto_bcc' => ''
         );

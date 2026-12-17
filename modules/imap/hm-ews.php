@@ -610,30 +610,40 @@ class Hm_EWS {
     }
 
     /**
-     * Get the messages of the conversation a message belongs to, except the deleted and junk ones
-     * @param string $itemId message id
-     * @param string $folder folder of the message
+     * Get the messages of the conversations some messages belong to, except the deleted and junk ones
+     * @param array $itemIds message ids
+     * @param string $folder folder of the messages
+     * @param array $skip message ids to leave out
      * @return array list of messages with folder and folder_name keys
      */
-    public function get_conversation($itemId, $folder) {
+    public function get_conversation($itemIds, $folder, $skip = []) {
         try {
-            $item = $this->ews->GetItem(Type::buildFromArray([
+            $items = $this->ews->GetItem(Type::buildFromArray([
                 'ItemShape' => [
                     'BaseShape' => 'IdOnly',
                     'AdditionalProperties' => [
                         'FieldURI' => [['FieldURI' => 'item:ConversationId'], ['FieldURI' => 'item:ParentFolderId']],
                     ],
                 ],
-                'ItemIds' => ['ItemId' => ['Id' => hex2bin($itemId)]],
+                'ItemIds' => ['ItemId' => array_map(function($id) {
+                    return ['Id' => hex2bin($id)];
+                }, array_values($itemIds))],
             ]));
-            if (! $item->getConversationId()) {
+            $items = is_array($items) ? $items : [$items];
+            $conversations = [];
+            foreach ($items as $item) {
+                if ($item->getConversationId()) {
+                    $conversations[$item->getConversationId()->getId()] = ['ConversationId' => ['Id' => $item->getConversationId()->getId()]];
+                }
+            }
+            if (! $conversations) {
                 return [];
             }
             $response = $this->ews->GetConversationItems(Type::buildFromArray([
                 'ItemShape' => [
                     'BaseShape' => 'IdOnly',
                     'AdditionalProperties' => [
-                        'FieldURI' => [['FieldURI' => 'item:ParentFolderId']],
+                        'FieldURI' => [['FieldURI' => 'item:ParentFolderId'], ['FieldURI' => 'item:ConversationId']],
                     ],
                 ],
                 'FoldersToIgnore' => [
@@ -645,19 +655,20 @@ class Hm_EWS {
                 'MaxItemsToReturn' => 50,
                 'SortOrder' => 'TreeOrderDescending',
                 'Conversations' => [
-                    'Conversation' => ['ConversationId' => ['Id' => $item->getConversationId()->getId()]],
+                    'Conversation' => array_values($conversations),
                 ],
             ]));
         } catch (\Exception $e) {
             Hm_Debug::add('EWS conversation: ' . $e->getMessage());
             return [];
         }
-        $currentFolder = $item->getParentFolderId()->getId();
+        $currentFolder = $items[0]->getParentFolderId()->getId();
         $folders = [];
         foreach ($this->collect_items($response) as $found) {
             $folders[bin2hex($found->getItemId()->getId())] = $found->getParentFolderId()->getId();
         }
-        if (! isset($folders[$itemId])) {
+        $folders = array_diff_key($folders, array_flip($skip));
+        if (! $skip && ! array_intersect_key($folders, array_flip($itemIds))) {
             return [];
         }
         $names = [];
@@ -808,6 +819,7 @@ class Hm_EWS {
             'references' => $message->getReferences() ?: null,
             'in_reply_to' => $message->getInReplyTo() ?: null,
             'message_id' => $message->getInternetMessageId() ?: null,
+            'thread' => $message->getConversationId() ? $message->getConversationId()->getId() : null,
         ];
     }
 

@@ -41,7 +41,7 @@ class Hm_IMAP_Base {
     /* supported extensions */
     protected $client_extensions = array('SORT', 'COMPRESS', 'NAMESPACE', 'CONDSTORE',
         'ENABLE', 'QRESYNC', 'MOVE', 'SPECIAL-USE', 'LIST-STATUS', 'UNSELECT', 'ID', 'X-GM-EXT-1',
-        'ESEARCH', 'ESORT', 'QUOTA', 'LIST-EXTENDED');
+        'ESEARCH', 'ESORT', 'QUOTA', 'LIST-EXTENDED', 'THREAD=REFS', 'THREAD=REFERENCES');
 
     /* extensions to declare with ENABLE */
     protected $declared_extensions = array('CONDSTORE', 'QRESYNC');

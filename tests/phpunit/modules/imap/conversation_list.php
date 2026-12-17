@@ -305,6 +305,32 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
         $this->assertStringContainsString('class="message_list p-0 combined_inbox_list"', implode('', $test->run()->output_response));
     }
 
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_rows_describe_the_messages_of_other_folders() {
+        $related = array(
+            'uid' => 12, 'folder' => 'Sent', 'from' => 'Alice <alice@x.com>', 'message_id' => '<d@x.com>', 'date' => 'Mon, 01 Dec 2025 11:00:00 +0000',
+            'attachments' => array(array('part' => '2', 'name' => 'plan.pdf', 'size' => '2 KB', 'type' => 'application')),
+        );
+        $msg = $this->message(array('conversation' => 'abc', 'conversation_related' => array($related), 'conversation_more' => true));
+        $this->assertFalse($this->row($msg)->hasAttribute('data-related'));
+
+        $row = $this->row($msg, array('conversation_list' => true));
+        $this->assertSame('abc', $row->getAttribute('data-thread'));
+        $this->assertSame('1', $row->getAttribute('data-more'));
+        $data = json_decode($row->getAttribute('data-related'), true);
+        $this->assertCount(1, $data);
+        $this->assertSame(array('d@x.com', 'Alice', 1764586800), array($data[0]['id'], $data[0]['name'], $data[0]['time']));
+        $this->assertSame(conversation_avatar_hue('alice@x.com'), $data[0]['hue']);
+        parse_str(ltrim($data[0]['files'][0]['url'], '?'), $params);
+        $this->assertSame(array('imap_srv1_'.bin2hex('Sent'), '12'), array($params['list_path'], $params['uid']));
+
+        $own = json_decode($this->row($msg, array('conversation_list' => true, 'conversation_list_own' => true))->getAttribute('data-related'), true);
+        $this->assertSame('', $own[0]['name']);
+    }
+
     private function title_links($module, $vars) {
         $test = new Output_Test($module, 'core');
         $test->handler_response = array_merge(array(

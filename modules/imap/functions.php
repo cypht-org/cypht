@@ -8,6 +8,8 @@
 
 if (!defined('DEBUG_MODE')) { die(); }
 
+const CONVERSATION_LIST_LIMIT = 20;
+
 /**
  * Build a source list for sent folders
  * @subpackage imap/functions
@@ -355,7 +357,16 @@ function format_imap_message_list($msg_list, $output_module, $parent_list=false,
             $preview_msg = conversation_preview($preview_msg);
             $data = conversation_row_data($msg, $show_recipients || trim($msg['x_auto_bcc'] ?? '') === 'cypht');
             if (!empty($msg['attachments'])) {
-                $data['attachments'] = conversation_row_attachments($msg, $output_module);
+                $data['attachments'] = json_encode(conversation_row_attachments($msg, $output_module), JSON_INVALID_UTF8_SUBSTITUTE);
+            }
+            if (!empty($msg['conversation'])) {
+                $data['thread'] = $msg['conversation'];
+            }
+            if (!empty($msg['conversation_related'])) {
+                $data['related'] = json_encode(conversation_row_related($msg, $output_module, $show_recipients), JSON_INVALID_UTF8_SUBSTITUTE);
+            }
+            if (!empty($msg['conversation_more'])) {
+                $data['more'] = 1;
             }
         }
 
@@ -1762,10 +1773,18 @@ if (!hm_exists('message_ids_search_query')) {
                 $criteria[] = sprintf('HEADER %s "%s"', $header, $id);
             }
         }
-        if (!$criteria) {
-            return '';
-        }
-        $query = array_pop($criteria);
+        return join_search_criteria($criteria);
+    }
+}
+
+if (!hm_exists('join_search_criteria')) {
+    /**
+     * Build an IMAP SEARCH query matching any of the criteria
+     * @param array $criteria search criteria
+     * @return string
+     */
+    function join_search_criteria($criteria) {
+        $query = array_pop($criteria) ?? '';
         while ($criteria) {
             $query = 'OR '.array_pop($criteria).' '.$query;
         }
@@ -1853,10 +1872,10 @@ if (!hm_exists('conversation_row_attachments')) {
      * Attachments of a message list row
      * @param array $msg message list row
      * @param object $output_mod Hm_Output_Module
-     * @return string JSON list of attachments with name, size, icon and download url
+     * @return array list of attachments with name, size, icon and download url
      */
     function conversation_row_attachments($msg, $output_mod) {
-        return json_encode(array_map(function ($file) use ($msg, $output_mod) {
+        return array_map(function ($file) use ($msg, $output_mod) {
             return array(
                 'name' => $file['name'],
                 'size' => $file['size'],
@@ -1868,7 +1887,34 @@ if (!hm_exists('conversation_row_attachments')) {
                     'imap_msg_part' => $file['part'],
                 )),
             );
-        }, $msg['attachments']), JSON_INVALID_UTF8_SUBSTITUTE);
+        }, $msg['attachments']);
+    }
+}
+
+if (!hm_exists('conversation_row_related')) {
+    /**
+     * Messages of a conversation that are not in the message list
+     * @param array $msg message list row
+     * @param object $output_mod Hm_Output_Module
+     * @param bool $own true when the list shows the recipients instead of the senders
+     * @return array list of messages with id, name, hue, time and files
+     */
+    function conversation_row_related($msg, $output_mod, $own = false) {
+        return array_map(function ($related) use ($msg, $output_mod, $own) {
+            $data = conversation_row_data($related);
+            $files = array();
+            if (!empty($related['attachments'])) {
+                $files = conversation_row_attachments(array_merge($related, array('server_id' => $msg['server_id'], 'folder' => bin2hex($related['folder']))), $output_mod);
+            }
+            $from = $related['from'] ?? '';
+            return array(
+                'id' => str_replace(array('<', '>'), '', trim($related['message_id'] ?? '')) ?: $related['folder'].' '.$related['uid'],
+                'name' => $own ? '' : format_imap_from_fld(is_array($from) ? implode(', ', $from) : $from),
+                'hue' => $data['hue'],
+                'time' => conversation_time($related),
+                'files' => $files,
+            );
+        }, $msg['conversation_related']);
     }
 }
 
@@ -1974,14 +2020,243 @@ if (!hm_exists('sort_conversation_messages')) {
                 $unique[$key] = $msg;
             }
         }
-        $time = function ($msg) {
-            $date = strtotime($msg['date'] ?? '') ?: strtotime($msg['internal_date'] ?? '');
-            return $date ?: 0;
-        };
-        usort($unique, function ($a, $b) use ($time) {
-            return $time($a) <=> $time($b);
+        usort($unique, function ($a, $b) {
+            return conversation_time($a) <=> conversation_time($b);
         });
         return $unique;
+    }
+}
+
+if (!hm_exists('conversation_time')) {
+    /**
+     * Time of a message
+     * @param array $msg message list row
+     * @param string $field preferred date
+     * @return int
+     */
+    function conversation_time($msg, $field = 'date') {
+        $other = $field === 'date' ? 'internal_date' : 'date';
+        return strtotime($msg[$field] ?? '') ?: (strtotime($msg[$other] ?? '') ?: 0);
+    }
+}
+
+if (!hm_exists('conversation_page_uids')) {
+    /**
+     * Select the messages of a page of conversations
+     * @param array $uids sorted UIDs of every message
+     * @param array $threads lists of UIDs of the same conversation
+     * @param int $offset first conversation of the page
+     * @param int $limit number of conversations in the page
+     * @param int $max messages per conversation, a longer one is split
+     * @param bool $oldest_first true when the last message gives the position of the conversation
+     * @return array number of conversations and UIDs of the page
+     */
+    function conversation_page_uids($uids, $threads, $offset, $limit, $max, $oldest_first = false) {
+        $lookup = array();
+        foreach ($threads as $index => $thread) {
+            $lookup += array_fill_keys($thread, $index);
+        }
+        $groups = array();
+        $open = array();
+        foreach ($oldest_first ? array_reverse($uids) : $uids as $uid) {
+            $thread = $lookup[$uid] ?? null;
+            if ($thread === null) {
+                $groups[] = array($uid);
+                continue;
+            }
+            if (!isset($open[$thread]) || count($groups[$open[$thread]]) >= $max) {
+                $open[$thread] = count($groups);
+            }
+            $groups[$open[$thread]][] = $uid;
+        }
+        if ($oldest_first) {
+            $groups = array_reverse($groups);
+        }
+        return array(count($groups), array_merge(array(), ...array_slice($groups, $offset, $limit)));
+    }
+}
+
+if (!hm_exists('conversation_server_thread')) {
+    /**
+     * Id of a conversation on Gmail, JMAP and Exchange servers
+     * @param array $msg message list row
+     * @return string
+     */
+    function conversation_server_thread($msg) {
+        return trim((string) (($msg['thread'] ?? '') ?: ($msg['google_thread_id'] ?? '')));
+    }
+}
+
+if (!hm_exists('conversation_row_ids')) {
+    /**
+     * Message ids of a message list row
+     * @param array $msg message list row
+     * @return array
+     */
+    function conversation_row_ids($msg) {
+        return conversation_message_ids(array(
+            'references' => $msg['references'] ?? '',
+            'in-reply-to' => $msg['in_reply_to'] ?? '',
+            'message-id' => $msg['message_id'] ?? '',
+        ));
+    }
+}
+
+if (!hm_exists('group_conversations')) {
+    /**
+     * Group the messages that share a message id or the same thread on the server
+     * @param array $messages message list rows
+     * @return array lists of rows, oldest first, with their original keys
+     */
+    function group_conversations($messages) {
+        $parents = array();
+        $root = function ($id) use (&$parents) {
+            while ($parents[$id] !== $id) {
+                $id = $parents[$id];
+            }
+            return $id;
+        };
+        foreach ($messages as $key => $msg) {
+            $parents['#'.$key] = '#'.$key;
+            foreach (array_merge(array('thread '.conversation_server_thread($msg)), conversation_row_ids($msg)) as $id) {
+                if ($id === 'thread ') {
+                    continue;
+                }
+                if (!isset($parents[$id])) {
+                    $parents[$id] = $id;
+                }
+                $parents[$root($id)] = $root('#'.$key);
+            }
+        }
+        $groups = array();
+        foreach ($messages as $key => $msg) {
+            $groups[$root('#'.$key)][$key] = $msg;
+        }
+        return array_map(function ($group) {
+            uasort($group, function ($a, $b) {
+                return conversation_time($a) <=> conversation_time($b);
+            });
+            return $group;
+        }, array_values($groups));
+    }
+}
+
+if (!hm_exists('conversation_search_ids')) {
+    /**
+     * Message ids used to find the other messages of each conversation
+     * @param array $messages message list rows
+     * @param int $max ids per conversation: the first one and the most recent ones
+     * @return array
+     */
+    function conversation_search_ids($messages, $max) {
+        $res = array();
+        foreach (group_conversations($messages) as $group) {
+            $ids = array_values(array_unique(array_merge(...array_values(array_map('conversation_row_ids', $group)))));
+            $res = array_merge($res, count($ids) > $max ? array_merge(array($ids[0]), array_slice($ids, 1 - $max)) : $ids);
+        }
+        return $res;
+    }
+}
+
+if (!hm_exists('complete_conversations')) {
+    /**
+     * Find the rest of the conversations of a message list, in its folder and
+     * in the folders holding the other side of the exchange
+     * @param object $mod Hm_Handler_Module
+     * @param object $mailbox Hm_Mailbox
+     * @param array $rows message list rows of one folder
+     * @param string $server_id IMAP server id
+     * @param bool $folder_page true to add the messages of the folder to the rows
+     * @param array $sort sort field and direction when the page is not the first one
+     * @return array
+     */
+    function complete_conversations($mod, $mailbox, $rows, $server_id, $folder_page = false, $sort = array()) {
+        if (!$rows) {
+            return $rows;
+        }
+        $first = reset($rows);
+        $folder = hex2bin($first['folder']);
+        $related = $mailbox->get_related_messages($folder, $rows, get_special_folders($mod, $server_id), CONVERSATION_LIST_LIMIT);
+        if ($folder_page && !$mailbox->supports_threads()) {
+            $rows = add_conversation_rows($rows, array_filter($related, function ($msg) use ($folder) {
+                return $msg['folder'] === $folder;
+            }), CONVERSATION_LIST_LIMIT, $sort);
+            $rows = array_map(function ($msg) use ($first) {
+                return array_merge($msg, array('server_id' => $first['server_id'], 'server_name' => $first['server_name'], 'folder' => $first['folder']));
+            }, $rows);
+        }
+        $uids = array_flip(array_column($rows, 'uid'));
+        $related = array_filter($related, function ($msg) use ($folder, $uids) {
+            return $msg['folder'] !== $folder || !isset($uids[$msg['uid']]);
+        });
+        return link_conversations($rows, $related, CONVERSATION_LIST_LIMIT);
+    }
+}
+
+if (!hm_exists('add_conversation_rows')) {
+    /**
+     * Keep a conversation on a single page when the server only sorts messages:
+     * add its messages from the next pages, or remove it when a previous page has it
+     * @param array $rows message list rows
+     * @param array $others other messages of the folder
+     * @param int $max messages per conversation
+     * @param array $sort sort field and direction when the page is not the first one
+     * @return array
+     */
+    function add_conversation_rows($rows, $others, $max, $sort = array()) {
+        $rows = array_values($rows);
+        $field = array('ARRIVAL' => 'internal_date', 'DATE' => 'date')[$sort[0] ?? ''] ?? '';
+        $start = conversation_time($rows[0], $field);
+        $res = array();
+        foreach (group_conversations(array_merge($rows, array_values($others))) as $group) {
+            $listed = array_intersect_key($group, $rows);
+            $added = array_diff_key($group, $rows);
+            $previous = array_filter($added, function ($msg) use ($field, $start, $sort) {
+                $time = conversation_time($msg, $field);
+                return $field && ($sort[1] ? $time > $start : $time < $start);
+            });
+            if ($listed && (!$previous || count($group) > $max)) {
+                $room = max(0, $max - count($listed));
+                $res += $listed + ($room ? array_slice($added, -$room, null, true) : array());
+            }
+        }
+        ksort($res);
+        return $res ? array_values($res) : $rows;
+    }
+}
+
+if (!hm_exists('link_conversations')) {
+    /**
+     * Give each row of a message list the id of its conversation and the messages
+     * of the conversation that are not in the list
+     * @param array $rows message list rows
+     * @param array $related other messages with a folder key
+     * @param int $max messages per conversation
+     * @return array
+     */
+    function link_conversations($rows, $related, $max) {
+        $rows = array_values($rows);
+        foreach (group_conversations(array_merge($rows, array_values($related))) as $group) {
+            $listed = array_intersect_key($group, $rows);
+            if (!$listed) {
+                continue;
+            }
+            $known = array_merge(...array_map(function ($msg) {
+                return parse_message_ids($msg['message_id'] ?? '');
+            }, array_values($listed)));
+            $others = array_values(array_filter(sort_conversation_messages(array_diff_key($group, $rows)), function ($msg) use ($known) {
+                return !array_intersect(parse_message_ids($msg['message_id'] ?? ''), $known);
+            }));
+            $room = max(0, $max - count($listed));
+            $ids = array_filter(array_map('conversation_server_thread', $group), 'strlen') ?:
+                array_merge(...array_map('conversation_row_ids', array_values($group)));
+            foreach (array_keys($listed) as $key) {
+                $rows[$key]['conversation'] = $ids ? md5(min($ids)) : '';
+                $rows[$key]['conversation_related'] = $room ? array_slice($others, -$room) : array();
+                $rows[$key]['conversation_more'] = count($others) > $room;
+            }
+        }
+        return $rows;
     }
 }
 

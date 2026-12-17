@@ -123,7 +123,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $requests = array();
         $emails = array($this->email('e1', 'm2'), $this->email('e2', 'm1'), $this->email('e3', 'm3'), $this->email('e4', 'm4'));
         $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
-        $messages = $mailbox->get_conversation('INBOX', 'e2', array('Drafts'));
+        $messages = $mailbox->get_conversation('INBOX', 'e2', array('trash' => 'Drafts'));
 
         $this->assertSame(array('e2' => 'INBOX', 'e1' => 'Sent'), array_column($messages, 'folder', 'uid'));
         $this->assertCount(1, $requests);
@@ -132,6 +132,25 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
 
         $in_trash = $mailbox->get_conversation('Deleted', 'e3');
         $this->assertSame('Deleted', $in_trash[0]['folder']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_related_messages() {
+        $requests = array();
+        $emails = array($this->email('e1', 'm2', array('threadId' => 't1')), $this->email('e2', 'm1', array('threadId' => 't1')), $this->email('e3', 'm3', array('threadId' => 't1')));
+        $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
+        $rows = array(array('uid' => 'e2', 'thread' => 't1'), array('uid' => 'e9', 'thread' => 't2'));
+        $related = $mailbox->get_related_messages('INBOX', $rows);
+
+        $this->assertSame(array('Sent' => 'e1'), array_column($related, 'uid', 'folder'));
+        $this->assertSame('t1', reset($related)['thread']);
+        $this->assertCount(1, $requests);
+        $this->assertSame(array('e2', 'e9'), $requests[0][0][1]['ids']);
+        $this->assertFalse($mailbox->supports_threads());
+        $this->assertSame(array(), $mailbox->get_related_messages('INBOX', array()));
     }
 
     /**
@@ -229,6 +248,39 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $this->assertArrayNotHasKey('attachments', $messages[1]);
         $this->assertStringContainsString('deleteditems', $requests[1][1]);
         $this->assertStringContainsString('"conv"', $requests[1][1]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_ews_related_messages() {
+        $conversation = function ($id, $items) {
+            $nodes = array_map(function ($item) use ($id) {
+                return '<t:ConversationNode><t:Items><t:Message><t:ItemId Id="'.$item[0].'" ChangeKey="k"/><t:ParentFolderId Id="'.$item[1].'" ChangeKey="k"/><t:ConversationId Id="'.$id.'"/></t:Message></t:Items></t:ConversationNode>';
+            }, $items);
+            return $this->response('GetConversationItems', '<m:Conversation><t:ConversationId Id="'.$id.'"/><t:SyncState>s</t:SyncState><t:ConversationNodes>'.implode('', $nodes).'</t:ConversationNodes></m:Conversation>');
+        };
+        $ids = function ($conv) { return '<t:ParentFolderId Id="inboxid" ChangeKey="k"/><t:ConversationId Id="'.$conv.'"/>'; };
+        $requests = array();
+        $ews = $this->ews(array(
+            'GetItem' => array(
+                $this->message('item2', $ids('conv1')).$this->message('item5', $ids('conv2')),
+                $this->details('item1', '<t:ConversationId Id="conv1"/>').$this->details('item4', '<t:ConversationId Id="conv2"/>'),
+            ),
+            'GetConversationItems' => array(
+                $conversation('conv1', array(array('item1', 'sentid'), array('item2', 'inboxid'))).$conversation('conv2', array(array('item4', 'inboxid'), array('item5', 'inboxid'))),
+            ),
+            'GetFolder' => array($this->folder('sentid', 'Sent Items'), $this->folder('inboxid', 'Inbox')),
+        ), $requests);
+        $rows = array(array('uid' => bin2hex('item2'), 'thread' => 'conv1'), array('uid' => bin2hex('item5'), 'thread' => 'conv2'));
+        $related = $this->mailbox('ews', $ews)->get_related_messages('inbox', $rows);
+
+        $this->assertSame(array(bin2hex('item1') => 'sentid', bin2hex('item4') => 'inbox'), array_column($related, 'folder', 'uid'));
+        $this->assertSame(array('conv1', 'conv2'), array_column($related, 'thread'));
+        $this->assertStringContainsString('"conv1"', $requests[1][1]);
+        $this->assertStringContainsString('"conv2"', $requests[1][1]);
+        $this->assertStringNotContainsString('"item2"', end($requests)[1]);
     }
 
     /**

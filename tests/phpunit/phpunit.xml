@@ -161,6 +161,7 @@
       <file>./modules/imap/conversation_view.php</file>
       <file>./modules/imap/conversation_list.php</file>
       <file>./modules/imap/conversation_accounts.php</file>
+      <file>./modules/imap/conversation_imap.php</file>
     </testsuite>
     <testsuite name="modules_core">
       <file>./modules/core/modules.php</file>

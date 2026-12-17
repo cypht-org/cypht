@@ -863,6 +863,7 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
         if ($include_preview || $ceo_use_detect_ceo_fraud) {
             $include_content_body = true;
         }
+        $conversation_limit = $this->get('conversation_list', false) ? CONVERSATION_LIST_LIMIT : 0;
 
         list($success, $form) = $this->process_form(array('imap_server_id', 'folder'));
         if ($success) {
@@ -887,9 +888,9 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
                     $existingEmails = array_map(function($c){
                         return $c->value('email_address');
                     },$contact_list);
-                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, $existingEmails, $include_content_body, $active_body_structure);
+                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, $existingEmails, $include_content_body, $active_body_structure, $conversation_limit);
                 } else {
-                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, null, $include_content_body, $active_body_structure);
+                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, null, $include_content_body, $active_body_structure, $conversation_limit);
                 }
                 foreach ($results as $msg) {
                     $msg['server_id'] = $form['imap_server_id'];
@@ -928,6 +929,10 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
                     $this->out('imap_folder_detail', array_merge($folder, array('offset' => $offset, 'limit' => $limit)));
                 }
                 $this->out('folder_status', array('imap_'.$form['imap_server_id'].'_'.$form['folder'] => $mailbox->get_folder_state()));
+                if ($conversation_limit) {
+                    $complete = $filter === 'ALL' && !$keyword && !isset($this->request->get['screen_emails']);
+                    $msgs = complete_conversations($this, $mailbox, $msgs, $form['imap_server_id'], $complete, $offset ? array($sort, $rev) : array());
+                }
             }
             $this->out('imap_mailbox_page', $msgs);
             $this->out('list_page', $list_page);
@@ -1553,6 +1558,7 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                 }
 
                 $headers = $mailbox->get_message_list($folder, $uids, $enable_exclude_auto_bcc, $include_preview);
+                $found = [];
                 foreach ($uids as $uid) {
                     if (isset($headers[$uid])) {
                         $msg = $headers[$uid];
@@ -1563,10 +1569,14 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                     }
                     $msg['server_id'] = $id;
                     $msg['server_name'] = $details['name'];
-                    $msg['folder'] = $folders[$key];
-                    $messages[] = $msg;
+                    $msg['folder'] = bin2hex($folder);
+                    $found[] = $msg;
                 }
                 $status['imap_'.$id.'_'.bin2hex($folder)] = $mailbox->get_folder_state(); // faster than get_folder_status; search already fetches folder state
+                if ($this->get('conversation_list', false)) {
+                    $found = complete_conversations($this, $mailbox, $found, $id);
+                }
+                $messages = array_merge($messages, $found);
             }
         }
 
@@ -2345,11 +2355,11 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
         $mailbox->set_read_only(true);
         $current = hex2bin($form['folder']);
         $specials = get_special_folders($this, $form['imap_server_id']);
-        $skip = array_filter(array($specials['trash'] ?? '', $specials['junk'] ?? ''));
         $messages = array_map(function ($msg) use ($specials) {
-            $msg['own'] = is_own_mail_folder($msg['folder_name'] ?? $msg['folder'], $specials) || is_own_mail_folder($msg['folder'], $specials);
+            $msg['own'] = is_own_mail_folder($msg['folder_name'] ?? $msg['folder'], $specials) || is_own_mail_folder($msg['folder'], $specials) ||
+                (bool) preg_match('/\\\\(Sent|Draft)/', $msg['google_labels'] ?? '');
             return $msg;
-        }, $mailbox->get_conversation($current, $form['imap_msg_uid'], $skip));
+        }, $mailbox->get_conversation($current, $form['imap_msg_uid'], $specials));
         $messages = array_slice(sort_conversation_messages($messages), -50);
         if (count($messages) < 2) {
             return;

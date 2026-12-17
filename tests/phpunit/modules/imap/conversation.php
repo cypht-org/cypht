@@ -111,4 +111,129 @@ class Hm_Test_IMAP_Conversation extends TestCase {
             return $msg['folder'].':'.$msg['uid'];
         }, $sorted));
     }
+
+    private function message($uid, $references = '', $extra = array()) {
+        return array_merge(array(
+            'uid' => $uid,
+            'folder' => 'INBOX',
+            'message_id' => '<m'.$uid.'@x.com>',
+            'references' => $references,
+            'date' => date('r', 1765000000 + $uid * 60),
+            'internal_date' => date('r', 1765000000 + $uid * 60),
+        ), $extra);
+    }
+
+    private function uids($groups) {
+        return array_map(function ($group) { return array_values(array_column($group, 'uid')); }, $groups);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_group_conversations() {
+        $messages = array(
+            $this->message(3, '<m1@x.com> <m2@x.com>'),
+            $this->message(5),
+            $this->message(1),
+            $this->message(7, '', array('thread' => 't1')),
+            $this->message(6, '', array('google_thread_id' => 't1')),
+            $this->message(8, '', array('message_id' => '')),
+            $this->message(9, '', array('message_id' => '')),
+        );
+        $this->assertSame(array(array(1, 3), array(5), array(6, 7), array(8), array(9)), $this->uids(group_conversations($messages)));
+        $this->assertSame(array(), group_conversations(array()));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_conversation_page_uids() {
+        $uids = array('9', '8', '7', '6', '5', '4', '3', '2', '1');
+        $threads = array(array('1', '9'), array('5', '6', '8'));
+        $this->assertSame(array(6, array('9', '1', '8', '6', '5')), conversation_page_uids($uids, $threads, 0, 2, 20));
+        $this->assertSame(array(6, array('7', '4')), conversation_page_uids($uids, $threads, 2, 2, 20));
+        $this->assertSame(array(6, array()), conversation_page_uids($uids, $threads, 6, 2, 20));
+        $this->assertSame(array(6, array('8', '6', '5', '9', '1')), conversation_page_uids(array_reverse($uids), $threads, 4, 2, 20, true));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_long_conversations_are_split() {
+        list($total, $page) = conversation_page_uids(array('5', '4', '3', '2', '1'), array(array('1', '2', '3', '4', '5')), 0, 1, 2);
+        $this->assertSame(3, $total);
+        $this->assertSame(array('5', '4'), $page);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_conversation_search_ids() {
+        $chain = implode(' ', array_map(function ($i) { return '<r'.$i.'@x.com>'; }, range(1, 6)));
+        $messages = array($this->message(2, $chain), $this->message(1));
+        $this->assertSame(array('<r1@x.com>', '<r5@x.com>', '<r6@x.com>', '<m2@x.com>', '<m1@x.com>'), conversation_search_ids($messages, 4));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_link_conversations() {
+        $rows = array($this->message(3, '<m1@x.com>'), $this->message(9));
+        $related = array(
+            $this->message(4, '<m3@x.com>', array('folder' => 'Sent')),
+            $this->message(1, '', array('folder' => 'Sent')),
+            $this->message(1, '', array('folder' => 'All')),
+            $this->message(3, '<m1@x.com>', array('folder' => 'All')),
+            $this->message(7, '', array('folder' => 'Sent')),
+        );
+        $linked = link_conversations($rows, $related, 20);
+        $this->assertSame(array(3, 9), array_column($linked, 'uid'));
+        $this->assertSame(array('Sent 1', 'Sent 4'), array_map(function ($msg) { return $msg['folder'].' '.$msg['uid']; }, $linked[0]['conversation_related']));
+        $this->assertSame(array(), $linked[1]['conversation_related']);
+        $this->assertNotSame($linked[0]['conversation'], $linked[1]['conversation']);
+        $this->assertFalse($linked[0]['conversation_more']);
+
+        $linked = link_conversations($rows, $related, 2);
+        $this->assertSame(array(4), array_column($linked[0]['conversation_related'], 'uid'));
+        $this->assertTrue($linked[0]['conversation_more']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_rows_linked_by_a_message_of_another_folder() {
+        $rows = array($this->message(1), $this->message(3, '<m2@x.com>'));
+        $linked = link_conversations($rows, array($this->message(2, '<m1@x.com>', array('folder' => 'Sent'))), 20);
+        $this->assertSame($linked[0]['conversation'], $linked[1]['conversation']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_add_conversation_rows() {
+        $rows = array($this->message(9), $this->message(8, '<m2@x.com>'));
+        $others = array($this->message(2), $this->message(5, '<m2@x.com>'));
+        $this->assertSame(array(9, 8, 2, 5), array_column(add_conversation_rows($rows, $others, 20), 'uid'));
+        $this->assertSame(array(9, 8, 5), array_column(add_conversation_rows($rows, $others, 2), 'uid'));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_conversations_of_a_previous_page_are_removed() {
+        $rows = array($this->message(5), $this->message(4, '<m3@x.com>'));
+        $others = array($this->message(9, '<m3@x.com>'));
+        $this->assertSame(array(5), array_column(add_conversation_rows($rows, $others, 20, array('ARRIVAL', true)), 'uid'));
+        $this->assertSame(array(5, 4, 9), array_column(add_conversation_rows($rows, $others, 20, array('ARRIVAL', false)), 'uid'));
+        $this->assertSame(array(5, 4, 9), array_column(add_conversation_rows($rows, $others, 20, array('SUBJECT', true)), 'uid'));
+        $this->assertSame(array(4), array_column(add_conversation_rows(array($rows[1]), $others, 20, array('DATE', true)), 'uid'));
+    }
 }
