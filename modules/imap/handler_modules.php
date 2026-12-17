@@ -657,7 +657,12 @@ class Hm_Handler_imap_message_list_type extends Hm_Handler_Module {
                     $this->out('mailbox_list_title', $title);
                     if ($this->user_config->get('conversation_view_setting', false)) {
                         $this->out('mailbox_list_links', array(
-                            array('label' => $details['name'], 'path' => 'imap_'.$parts[1].'_'.bin2hex('INBOX')),
+                            array(
+                                'label' => $details['name'],
+                                'path' => 'imap_'.$parts[1].'_'.bin2hex('INBOX'),
+                                'type' => $title[0] === 'EWS' ? 'Exchange' : $title[0],
+                                'account' => $details['user'] ?? ''
+                            ),
                             array('label' => $label ?: $folder, 'path' => $path)
                         ));
                     }

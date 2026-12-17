@@ -750,7 +750,26 @@ body:not(.mobile) > .cypht-layout .conversation_list .content_title {
   color: var(--bs-secondary-color);
 }
 .conversation_list .list_controls.no_mobile {
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
   gap: .5rem !important;
+}
+.conversation_list .list_controls.no_mobile form {
+  flex: 1 1 8rem;
+  flex-wrap: nowrap;
+}
+.conversation_list .list_controls.no_mobile form:has(select) {
+  flex-basis: 22rem;
+}
+.conversation_list .list_controls.no_mobile .conversation_control:has(.imap_keyword) {
+  flex: 1 1 8rem;
+  min-width: 8rem;
+}
+.conversation_list .list_controls.no_mobile .imap_keyword {
+  width: 100%;
+  min-width: 0;
 }
 .conversation_list .list_controls form {
   flex-wrap: wrap;
@@ -877,23 +896,27 @@ body:not(.mobile) > .cypht-layout .conversation_list .content_title {
   margin-right: .35rem;
 }
 .mobile .conversation_list .msg_controls {
-  top: 5px !important;
-  flex-wrap: nowrap;
-  height: 2.5rem;
-  max-width: calc(100vw - 60px);
+  position: static;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 2.5rem;
+  background: var(--conv-selected) !important;
   font-size: 1rem;
 }
-.mobile .conversation_list .msg_controls > :not(.conversation_selected) {
-  flex: none;
+.mobile .conversation_list[data-conversation-selecting] .content_title {
+  position: sticky;
+  top: 50px;
+  z-index: 5;
+  background: var(--bs-body-bg);
+}
+.mobile .conversation_list[data-conversation-selecting] .list_controls.on_mobile {
+  display: none !important;
 }
 .mobile .conversation_list .msg_controls .ctr_divider {
   display: none;
 }
 .mobile .conversation_list .conversation_selected {
-  min-width: 0;
   margin-inline-end: .25rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .mobile .conversation_list .msg_controls .imap_move {
   border: 0;
@@ -903,9 +926,6 @@ body:not(.mobile) > .cypht-layout .conversation_list .content_title {
   pointer-events: none;
 }
 @media (max-width: 359.98px) {
-  .mobile .conversation_list .msg_controls {
-    max-width: calc(100vw - 52px);
-  }
   .mobile .conversation_list .msg_controls .btn {
     padding-inline: .35rem;
   }
@@ -1007,6 +1027,9 @@ body:not(.mobile) > .cypht-layout .conversation_list .content_title {
 }
 .conversation_list tr:not(.inline_msg) > td.news_cell:not(.checkbox_cell) {
   display: contents;
+}
+.conversation_list .message_table .message_table_body > tr:not(.inline_msg) > .checkbox_cell.checkbox_cell {
+  padding: 0 !important;
 }
 .conversation_list tr:not(.inline_msg) :is(.from, .msg_date, .icon) {
   display: none;

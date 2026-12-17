@@ -493,6 +493,19 @@ html:has(> body > .cypht-layout)::-webkit-scrollbar-thumb:hover,
   padding-left: 1px;
   padding-right: 6px;
 }
+.content_title .mailbox_type {
+  display: inline-block;
+  margin-inline-start: .4rem;
+  padding: .15rem .45rem;
+  border: 1px solid rgba(var(--bs-body-color-rgb), .16);
+  border-radius: 50rem;
+  font-size: .6875rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.2;
+  vertical-align: middle;
+  color: rgba(var(--bs-body-color-rgb), .75);
+}
 .path_delim {
   opacity: 0.4;
   padding-left: 5px;

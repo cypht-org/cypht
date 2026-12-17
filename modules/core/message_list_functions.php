@@ -659,8 +659,10 @@ function mailbox_list_breadcrumb($output_mod, $params = array()) {
         if ($index === $last) {
             $url_params = array_merge($url_params, $params);
         }
-        $res[] = '<a href="'.$output_mod->build_page_url('message_list', $url_params, true).'">'.
-            $output_mod->html_safe($output_mod->trans($link['label'])).'</a>';
+        $account = !empty($link['account']) ? ' title="'.$output_mod->html_safe($link['account']).'"' : '';
+        $type = !empty($link['type']) ? '<span class="mailbox_type"'.$account.'>'.$output_mod->html_safe($link['type']).'</span>' : '';
+        $res[] = '<a href="'.$output_mod->build_page_url('message_list', $url_params, true).'"'.$account.'>'.
+            $output_mod->html_safe($output_mod->trans($link['label'])).'</a>'.$type;
     }
     return implode('<i class="bi bi-chevron-right path_delim"></i>', $res);
 }}

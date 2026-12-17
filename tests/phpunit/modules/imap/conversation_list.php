@@ -371,6 +371,20 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_list_title_shows_the_account_type() {
+        $links = array(
+            array('label' => 'Work', 'path' => 'imap_srv1_494e424f58', 'type' => 'Exchange', 'account' => 'me@work.test'),
+            array('label' => 'Sent', 'path' => 'imap_srv1_53656e74')
+        );
+        foreach (array('message_list_heading', 'message_start') as $module) {
+            $this->assertStringContainsString('WorkExchangeSent', $this->title_links($module, array('mailbox_list_links' => $links))[1]);
+        }
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_message_title_links_keep_the_list_state() {
         list($links) = $this->title_links('message_start', array('list_page' => 2, 'list_filter' => 'flagged', 'list_sort' => '-from'));
         $this->assertSame('?page=message_list&list_path=imap_srv1_494e424f58', $links['Work & "Co"']);
