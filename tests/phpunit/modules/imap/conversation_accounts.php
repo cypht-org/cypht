@@ -176,7 +176,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
                 ));
             }
             #[\ReturnTypeWillChange]
-            public function __doRequest($request, $location, $action, $version, $one_way = 0) {
+            public function __doRequest($request, $location, $action, $version, $one_way = 0, ?string $uriParserClass = null) {
                 $name = basename($action);
                 $this->requests[] = array($name, $request);
                 $body = array_shift($this->responses[$name]);
