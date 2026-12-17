@@ -2360,14 +2360,22 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
         $mailbox->set_read_only(true);
         $current = hex2bin($form['folder']);
         $specials = get_special_folders($this, $form['imap_server_id']);
-        $messages = array_map(function ($msg) use ($specials) {
+        $mark_own = function ($msg) use ($specials) {
             $msg['own'] = is_own_mail_folder($msg['folder_name'] ?? $msg['folder'], $specials) || is_own_mail_folder($msg['folder'], $specials) ||
                 (bool) preg_match('/\\\\(Sent|Draft)/', $msg['google_labels'] ?? '');
             return $msg;
-        }, $mailbox->get_conversation($current, $form['imap_msg_uid'], $specials));
+        };
+        $messages = array_map($mark_own, $mailbox->get_conversation($current, $form['imap_msg_uid'], $specials));
         $messages = array_slice(sort_conversation_messages($messages), -50);
-        if (count($messages) < 2) {
-            return;
+        $displayed = array_filter($messages, function ($msg) use ($current, $form) {
+            return $msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid'];
+        });
+        if (!$displayed) {
+            $message = $mailbox->get_message_list($current, array($form['imap_msg_uid']), false, true);
+            if (!$message) {
+                return;
+            }
+            array_unshift($messages, $mark_own(array_merge(reset($message), array('folder' => $current))));
         }
         $text_only = $this->user_config->get('text_only_setting', false);
         foreach (array_keys(array_slice($messages, -20, null, true)) as $index) {

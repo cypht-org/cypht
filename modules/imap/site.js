@@ -844,6 +844,9 @@ function updateMessageConversation(html) {
     const current = shown.find('.conversation_item.is_current');
     const placeholder = fresh.find('.conversation_item.is_current');
     current.toggleClass('is_last', placeholder.hasClass('is_last'));
+    const head = placeholder.find('.conversation_head');
+    head.filter('[role]').attr('aria-expanded', current.hasClass('is_open'));
+    current.find('.conversation_head').replaceWith(head);
     placeholder.before(current).remove();
     fresh.find('.conversation_nav').replaceWith(shown.find('.conversation_nav'));
     fresh.find('.conversation_tools').append(shown.find('.close_inline_msg'));
@@ -1003,7 +1006,7 @@ function setConversationDetails(item, show) {
     item.find('.conversation_details_btn').attr('aria-expanded', show);
 }
 
-$(document).on('click', '.msg_conversation .conversation_head', function() {
+$(document).on('click', '.msg_conversation:not(.is_single) .conversation_head', function() {
     const item = $(this).closest('.conversation_item');
     setConversationItem(item, !item.hasClass('is_open'));
 });

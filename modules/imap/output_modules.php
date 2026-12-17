@@ -258,7 +258,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
                 $position = $index;
             }
         }
-        if (count($messages) < 2 || $position === null) {
+        if ($position === null) {
             return;
         }
         $this->server_id = $this->html_safe($this->get('conversation_server_id', ''));
@@ -301,20 +301,24 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
         $names = implode(', ', array_map(function ($sender) { return $sender['name']; }, $senders));
         $subject = trim($messages[0]['subject'] ?? '') ?: trim($messages[$position]['subject'] ?? '') ?: $this->trans('[No Subject]');
         $read = $this->get('conversation_mark_read', true) ? ' data-mark-read="1"' : '';
+        $summary = $tools = '';
+        if ($total > 1) {
+            $summary = '<div class="conversation_people" title="'.$this->html_safe($names).'">'.
+                '<span class="conversation_people_stack" aria-hidden="true">'.$people.'</span>'.
+                '<span class="text-truncate">'.sprintf($this->trans('%d messages'), $total).' · '.$this->html_safe($names).'</span>'.
+                '</div>';
+            $tools = $this->tool('conversation_expand_all', 'arrows-expand', 'Expand all').
+                $this->tool('conversation_collapse_all', 'arrows-collapse', 'Collapse all').
+                $this->tool('conversation_headers_all', 'card-list', 'Headers', ' aria-pressed="false"');
+        }
 
-        $this->out('conversation_display', '<section class="msg_conversation"'.$read.' aria-label="'.$this->trans('Conversation').'">'.
+        $this->out('conversation_display', '<section class="msg_conversation'.($total > 1 ? '' : ' is_single').'"'.$read.' aria-label="'.$this->trans($total > 1 ? 'Conversation' : 'Message').'">'.
             '<header class="conversation_bar">'.
             '<div class="conversation_heading">'.
             '<h2 class="conversation_subject">'.$this->html_safe($subject).'</h2>'.
-            '<div class="conversation_people" title="'.$this->html_safe($names).'">'.
-            '<span class="conversation_people_stack" aria-hidden="true">'.$people.'</span>'.
-            '<span class="text-truncate">'.sprintf($this->trans('%d messages'), $total).' · '.$this->html_safe($names).'</span>'.
-            '</div></div>'.
-            '<div class="conversation_tools">'.
-            $this->tool('conversation_expand_all', 'arrows-expand', 'Expand all').
-            $this->tool('conversation_collapse_all', 'arrows-collapse', 'Collapse all').
-            $this->tool('conversation_headers_all', 'card-list', 'Headers', ' aria-pressed="false"').
-            '</div></header>'.
+            $summary.
+            '</div>'.
+            '<div class="conversation_tools">'.$tools.'</div></header>'.
             '<div class="conversation_thread">'.$thread.'</div>'.
             '<div class="conversation_nav"><span class="small_header d-none"></span></div></section>');
     }
@@ -478,20 +482,30 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             $actions = $this->actions($msg, $id, $args, $flagged, $unseen);
         }
 
+        $toggle = $count = '';
+        $time = $this->html_safe($date);
+        if ($total > 1) {
+            $toggle = ' role="button" tabindex="0" aria-expanded="'.($state['open'] ? 'true' : 'false').'" aria-controls="'.$id.'_detail"';
+            $count = '<span class="conversation_count" title="'.sprintf($this->trans('Message %d of %d'), $position, $total).'">'.$position.'/'.$total.'</span>';
+        }
+        else {
+            $time = '<span class="d-lg-none">'.$time.'</span><span class="d-none d-lg-inline">'.$this->html_safe($full_date).'</span>';
+        }
+
         return '<article class="'.implode(' ', $classes).'" id="'.$id.'" data-uid="'.$uid.'" data-folder="'.$folder.'" data-server-id="'.$this->server_id.'">'.
             '<div class="conversation_rail">'.$this->avatar($sender, 'conversation_avatar').'</div>'.
             '<div class="conversation_main">'.
-            '<div class="conversation_head" role="button" tabindex="0" aria-expanded="'.($state['open'] ? 'true' : 'false').'" aria-controls="'.$id.'_detail">'.
+            '<div class="conversation_head"'.$toggle.'>'.
             '<div class="conversation_meta">'.
             '<span class="conversation_name text-truncate">'.$this->html_safe($sender['name']).'</span>'.
             '<span class="conversation_dot"><span class="visually-hidden">'.$this->trans('Unread').'</span></span>'.
             '<i class="bi bi-star-fill conversation_star" title="'.$this->trans('Flagged').'"></i>'.
             ($msg['folder'] !== $this->current_folder ? '<span class="conversation_folder">'.$folder_name.'</span>' : '').
-            '<time class="conversation_time" title="'.$this->html_safe($full_date).'">'.$this->html_safe($date).'</time>'.
+            '<time class="conversation_time" title="'.$this->html_safe($full_date).'">'.$time.'</time>'.
             '</div>'.
             '<div class="conversation_fold conversation_summary"><div><div class="conversation_preview_line">'.
             '<span class="conversation_preview">'.$this->html_safe($preview).'</span>'.
-            '<span class="conversation_count" title="'.sprintf($this->trans('Message %d of %d'), $position, $total).'">'.$position.'/'.$total.'</span>'.
+            $count.
             '</div></div></div>'.
             '</div>'.
             '<div class="conversation_fold conversation_detail" id="'.$id.'_detail"'.($state['open'] ? '' : ' inert').'><div>'.

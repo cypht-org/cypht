@@ -156,6 +156,12 @@
   flex-wrap: wrap;
   gap: .125rem;
 }
+.msg_conversation .conversation_tools:empty {
+  display: none;
+}
+.msg_conversation.is_single .conversation_head {
+  cursor: default;
+}
 .msg_conversation .conversation_icon_btn.active {
   background: var(--bs-secondary-bg);
   color: var(--bs-emphasis-color);

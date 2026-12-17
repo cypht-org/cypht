@@ -98,8 +98,25 @@ class Hm_Test_IMAP_Conversation_View extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_single_message_has_no_conversation() {
-        $this->assertEquals(0, $this->render(array($this->message(1)), 1)->query('//article')->length);
+    public function test_single_message_uses_the_same_layout() {
+        $xpath = $this->render(array($this->message(1)), 1);
+        $this->assertEquals(1, $xpath->query('//article')->length);
+        $this->assertEquals(1, $xpath->query('//*[contains(@class, "msg_conversation") and contains(@class, "is_single")]')->length);
+        $this->assertContains('is_open', $this->classes($xpath, 1));
+        $this->assertEquals(0, $xpath->query('//*[contains(@class, "conversation_head") and @role="button"]')->length);
+        $this->assertEquals(0, $xpath->query('//*[contains(@class, "conversation_people") or contains(@class, "conversation_count")]')->length);
+        $this->assertEquals('', trim($xpath->query('//*[contains(@class, "conversation_tools")]')->item(0)->textContent));
+
+        $xpath = $this->render(array($this->message(1), $this->message(2)), 1);
+        $this->assertEquals(0, $xpath->query('//*[contains(@class, "is_single")]')->length);
+        $this->assertGreaterThan(0, $xpath->query('//*[contains(@class, "conversation_head") and @role="button"]')->length);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_unknown_current_message_has_no_conversation() {
         $this->assertEquals(0, $this->render(array($this->message(1), $this->message(2)), 9)->query('//article')->length);
     }
 
