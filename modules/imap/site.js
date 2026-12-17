@@ -798,6 +798,8 @@ function showMessageConversation(html) {
     card.append(actions.find('.all_headers').parent());
     card.append(view.children('.msg_parts'));
     const body = current.find('.conversation_current_body');
+    const eventRows = headers.find('.header_event_organizer').nextAll('.small_header');
+    thread.find('.conversation_event[data-current] .conversation_event_actions').append(eventRows);
     body.append(headers.find('.event_calendar_section'));
     body.append(view.children());
     view.append(thread);
@@ -817,6 +819,17 @@ function prepareConversation(thread) {
     });
 }
 
+function updateConversationEvents(shown, fresh) {
+    const rows = shown.find('.conversation_event_actions .small_header');
+    const open = shown.find('.conversation_event').get().map(function(event) { return event.open; });
+    const events = fresh.find('.conversation_event');
+    if (events.length === open.length) {
+        events.each(function(index) { this.open = open[index]; });
+    }
+    events.filter('[data-current]').find('.conversation_event_actions').append(rows);
+    shown.find('.conversation_events').replaceWith(fresh.find('.conversation_events'));
+}
+
 function updateMessageConversation(html) {
     const shown = $('.msg_text .msg_conversation');
     if (!html || !$('.msg_text').length) {
@@ -828,6 +841,7 @@ function updateMessageConversation(html) {
         return;
     }
     const fresh = $(html);
+    updateConversationEvents(shown, fresh);
     const ids = function(thread) {
         return thread.find('.conversation_item').get().map(function(item) { return item.id; }).join();
     };
@@ -841,6 +855,7 @@ function updateMessageConversation(html) {
         });
         return;
     }
+    fresh.find('.conversation_bar').after(shown.find('.conversation_events'));
     const current = shown.find('.conversation_item.is_current');
     const placeholder = fresh.find('.conversation_item.is_current');
     current.toggleClass('is_last', placeholder.hasClass('is_last'));

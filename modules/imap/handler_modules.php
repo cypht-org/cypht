@@ -2378,10 +2378,22 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
             array_unshift($messages, $mark_own(array_merge(reset($message), array('folder' => $current))));
         }
         $text_only = $this->user_config->get('text_only_setting', false);
+        $event = function ($msg, $struct) use ($mailbox) {
+            $part = conversation_event_part($struct);
+            return $part === null ? array() : (new Hm_Calendar_Invite())->parse($mailbox->get_message_content($msg['folder'], $msg['uid'], $part));
+        };
+        $position = null;
+        foreach ($messages as $index => $msg) {
+            if ($msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid']) {
+                $position = $index;
+                $struct = $this->get('msg_struct', array()) ?: array();
+                $messages[$index]['attachments'] = conversation_attachments($struct, $msg['uid']);
+                $messages[$index]['event'] = $event($msg, $struct);
+            }
+        }
         foreach (array_keys(array_slice($messages, -20, null, true)) as $index) {
             $msg = $messages[$index];
-            if ($msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid']) {
-                $messages[$index]['attachments'] = conversation_attachments($this->get('msg_struct', array()), $msg['uid']);
+            if ($index === $position) {
                 continue;
             }
             list($full_struct, $struct, $text) = $mailbox->get_structured_message($msg['folder'], $msg['uid'], false, $text_only) ?: array(array(), null, null);
@@ -2389,8 +2401,10 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
                 $messages[$index]['body'] = array('text' => $text, 'subtype' => mb_strtolower($struct['subtype'] ?? 'plain'));
             }
             $messages[$index]['attachments'] = conversation_attachments($full_struct ?: array(), $msg['uid']);
+            $messages[$index]['event'] = $event($msg, $full_struct ?: array());
         }
         $this->out('conversation_messages', $messages);
+        $this->out('conversation_events', conversation_events($messages, $position));
         $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
         $this->out('conversation_server_id', $form['imap_server_id']);
         $this->out('conversation_archive_folder', $specials['archive'] ?? '');

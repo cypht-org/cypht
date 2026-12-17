@@ -319,8 +319,93 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
             $summary.
             '</div>'.
             '<div class="conversation_tools">'.$tools.'</div></header>'.
+            '<div class="conversation_events">'.$this->events().'</div>'.
             '<div class="conversation_thread">'.$thread.'</div>'.
             '<div class="conversation_nav"><span class="small_header d-none"></span></div></section>');
+    }
+
+    private function events() {
+        $events = $this->get('conversation_events', array());
+        $open = array_search(true, array_column($events, 'current'), true);
+        $open = $open === false ? array_key_last($events) : $open;
+        $res = '';
+        foreach ($events as $index => $event) {
+            $res .= $this->event($event, $this->get('conversation_calendar', array())[$index] ?? null, $index === $open);
+        }
+        return $res;
+    }
+
+    private function event($event, $calendar, $open) {
+        $title = $event['title'] ?: $this->trans('[No Subject]');
+        $row = function ($icon, $content, $tip = '') {
+            return '<div class="conversation_event_row"'.($tip ? ' title="'.$this->html_safe($tip).'"' : '').'><i class="bi bi-'.$icon.'" aria-hidden="true"></i><div>'.$content.'</div></div>';
+        };
+        $rows = '';
+        if ($event['location']) {
+            $location = $this->html_safe($event['location']);
+            $rows .= $row('geo-alt', preg_match('#^https?://\S+$#i', $event['location']) ? '<a href="'.$location.'" target="_blank" rel="noopener noreferrer">'.$location.'</a>' : $location);
+        }
+        if ($event['repeat']) {
+            $repeats = array('day' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly', 'year' => 'Yearly');
+            $rows .= $row('arrow-repeat', $this->trans($repeats[$event['repeat']]));
+        }
+        $organizer = $event['organizer'];
+        $guests = array();
+        foreach ($event['attendees'] as $guest) {
+            if (mb_strtolower($guest['email']) !== mb_strtolower($organizer['email'] ?? '')) {
+                $guests[] = $guest['name'];
+            }
+        }
+        if ($organizer || $guests) {
+            $shown = count($guests) > 4 ? array_slice($guests, 0, 3) : $guests;
+            $names = $this->html_safe(implode(', ', $shown));
+            if (count($guests) > count($shown)) {
+                $names = sprintf($this->trans('%s and %d others'), $names, count($guests) - count($shown));
+            }
+            $rows .= $row('people', ($organizer ? '<div>'.$this->html_safe($organizer['name']).' <span class="conversation_event_note">– '.$this->trans('Organizer').'</span></div>' : '').
+                ($names ? '<div class="conversation_event_note">'.$names.'</div>' : ''), implode(', ', $guests));
+        }
+        $button = '';
+        if ($calendar && !$event['cancelled']) {
+            $same_day = array_map(function ($other) {
+                return date('H:i', $other['ts']).' '.$other['title'];
+            }, $calendar['same_day']);
+            $rows .= $row('calendar3', $this->html_safe(implode(', ', $same_day)) ?: $this->trans('No events on this date'));
+            $button = '<button type="button" class="btn btn-sm btn-primary conversation_event_add"'.
+                ($calendar['added'] ? ' disabled' : '').
+                ' data-title="'.$this->html_safe($title).'"'.
+                ' data-date="'.date('Y-m-d', $event['start']).'"'.
+                ' data-time="'.date('H:i', $event['start']).'"'.
+                ' data-repeat="'.($event['repeat_forever'] ? $event['repeat'] : 'none').'"'.
+                ' data-detail="'.$this->html_safe(trim($event['location']."\n".mb_substr($event['description'], 0, 1000))).'"'.
+                ' data-added="'.$this->trans('In your calendar').'">'.
+                $this->trans($calendar['added'] ? 'In your calendar' : 'Add to calendar').'</button>';
+        }
+        return '<details class="conversation_event'.($event['cancelled'] ? ' is_cancelled' : '').'"'.($event['current'] ? ' data-current="1"' : '').($open ? ' open' : '').'>'.
+            '<summary><span class="conversation_event_day" aria-hidden="true"><span>'.$this->trans(date('M', $event['start'])).'</span>'.date('j', $event['start']).'</span>'.
+            '<span class="conversation_event_heading"><span class="conversation_event_when">'.$this->html_safe($this->event_dates($event)).
+            ($event['cancelled'] ? ' <span class="conversation_event_status">'.$this->trans('Cancelled').'</span>' : '').'</span>'.
+            '<span class="conversation_event_title">'.$this->html_safe($title).'</span></span>'.
+            '<i class="bi bi-chevron-down" aria-hidden="true"></i></summary>'.
+            '<div class="conversation_event_body">'.$rows.'<div class="conversation_event_actions">'.$button.'</div></div></details>';
+    }
+
+    private function event_dates($event) {
+        $day = function ($timestamp) {
+            return $this->trans(date('D', $timestamp)).' '.date('j', $timestamp).' '.$this->trans(date('M', $timestamp)).
+                (date('Y', $timestamp) === date('Y') ? '' : ' '.date('Y', $timestamp));
+        };
+        $start = $day($event['start']);
+        $end = $day($event['all_day'] ? strtotime('-1 day', $event['end']) : $event['end']);
+        if ($event['all_day']) {
+            return $start === $end ? $start.' • '.$this->trans('All day') : $start.' – '.$end;
+        }
+        $from = date('H:i', $event['start']);
+        $to = date('H:i', $event['end']);
+        if ($start !== $end) {
+            return $start.' • '.$from.' – '.$end.' • '.$to;
+        }
+        return $start.' • '.$from.($event['end'] > $event['start'] ? ' – '.$to : '');
     }
 
     private function tool($class, $icon, $label, $attrs = '') {
