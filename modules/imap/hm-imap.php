@@ -722,7 +722,8 @@ if (!class_exists('Hm_IMAP')) {
                     if (($folder == $namespace && $namespace) || mb_stristr($flags, 'hashchildren') || mb_stristr($flags, 'haschildren')) {
                         $has_kids = true;
                     }
-                    if ($folder != 'INBOX' && $folder != $namespace && mb_stristr($flags, 'noselect')) {
+                    if ($folder != 'INBOX' && $folder != $namespace &&
+                        (mb_stristr($flags, 'noselect') || mb_stristr($flags, 'nonexistent'))) {
                         $no_select = true;
                     }
                     /* EIMS work-around */
@@ -1248,7 +1249,7 @@ if (!class_exists('Hm_IMAP')) {
         /**
         * This function maps raw IMAP rights to human-readable permissions.
         *
-        * It takes the raw IMAP rights string, such as 'lrws' and converts it into a more
+        * It takes a raw IMAP rights string, such as 'lrsw', and converts it into a more
         * understandable format like 'Lookup, Read, Write, Write Seen'.
         *
         * @param string $rights The string of IMAP rights (e.g., 'lrws'), where each character
@@ -1261,14 +1262,15 @@ if (!class_exists('Hm_IMAP')) {
             $permission_map = [
                 'l' => 'Lookup',
                 'r' => 'Read',
-                's' => 'See',
+                's' => 'Keep Seen',
                 'w' => 'Write',
                 'i' => 'Insert',
                 'p' => 'Post',
-                'k' => 'Administer',
+                'k' => 'Create Mailbox',
                 'x' => 'Delete Mailbox',
-                't' => 'Take',
-                'e' => 'Examine',
+                't' => 'Delete Messages',
+                'e' => 'Expunge',
+                'a' => 'Administer',
                 'c' => 'Create',
                 'd' => 'Delete'
             ];

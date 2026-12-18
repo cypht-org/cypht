@@ -991,7 +991,29 @@ class Hm_Test_Core_Output_Modules extends TestCase {
     public function test_modals() {
         $test = new Output_Test('modals', 'core');
         $res = $test->run();
-        $this->assertEquals(array('<div class="modal fade" id="shareFolderModal" tabindex="-1" aria-labelledby="shareFolderModalLabel" aria-hidden="true"><div class="modal-dialog modal-lg"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="shareFolderModalLabel">Edit Permissions</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div><div class="modal-body"><div class="row"><div class="col-lg-8 col-md-12"><div id="loadingSpinner" class="text-center"><div class="spinner-border text-primary" role="status"><span class="visually-hidden">Loading...</span></div></div><table class="table table-striped" id="permissionTable" style="display:none;"><thead><tr><th>User</th><th>Permissions</th><th>Actions</th></tr></thead><tbody></tbody></table></div><div class="col-lg-4 col-md-12"><form id="shareForm" action="" method="POST"><input type="hidden" name="server_id" id="server_id" value=""><input type="hidden" name="folder_uid" id="folder_uid" value=""><input type="hidden" name="folder" id="folder" value=""><div class="mb-3 row"><div class="col-12"><label class="form-label">Identifier</label><div><input type="radio" name="identifier" value="user" id="identifierUser" checked><label for="identifierUser">User:</label><input type="text" class="form-control d-inline-block" id="email" name="email" required placeholder="Enter email"></div><div><input type="radio" name="identifier" value="all" id="identifierAll"><label for="identifierAll">All users (anyone)</label></div><div><input type="radio" name="identifier" value="guests" id="identifierGuests"><label for="identifierGuests">Guests (anonymous)</label></div></div></div><div class="mb-3 row"><div class="col-12"><label class="form-label">Access Rights</label><div><input type="checkbox" name="access_read" id="accessRead" checked><label for="accessRead">Read</label></div><div><input type="checkbox" name="access_write" id="accessWrite"><label for="accessWrite">Write</label></div><div><input type="checkbox" name="access_delete" id="accessDelete"><label for="accessDelete">Delete</label></div><div><input type="checkbox" name="access_other" id="accessOther"><label for="accessOther">Other</label></div></div></div><div class="modal-footer"><button type="submit" class="btn btn-primary">Save</button><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button></div></form></div></div></div></div></div></div>'), $res->output_response);
+        $html = $res->output_response[0];
+        $aclRights = [
+            'Lookup' => ['id' => 'accessLookup', 'code' => 'l'],
+            'Read' => ['id' => 'accessRead', 'code' => 'r'],
+            'Keep Seen' => ['id' => 'accessKeepSeen', 'code' => 's'],
+            'Write' => ['id' => 'accessWrite', 'code' => 'w'],
+            'Insert' => ['id' => 'accessInsert', 'code' => 'i'],
+            'Post' => ['id' => 'accessPost', 'code' => 'p'],
+            'Create Mailbox' => ['id' => 'accessCreateMailbox', 'code' => 'k'],
+            'Delete Mailbox' => ['id' => 'accessDeleteMailbox', 'code' => 'x'],
+            'Delete Messages' => ['id' => 'accessDeleteMessages', 'code' => 't'],
+            'Expunge' => ['id' => 'accessExpunge', 'code' => 'e'],
+            'Administer' => ['id' => 'accessAdminister', 'code' => 'a'],
+            'Create' => ['id' => 'accessCreate', 'code' => 'c'],
+            'Delete' => ['id' => 'accessDelete', 'code' => 'd'],
+        ];
+        foreach ($aclRights as $label => $right) {
+            $this->assertStringContainsString('id="'.$right['id'].'" value="'.$right['code'].'"', $html);
+            $this->assertStringContainsString('>'.$label.'</label>', $html);
+        }
+
+        $notice = '<div id="shareIdentifierHelp" class="form-text mb-2">The recipient must be recognized by your mail server and able to access it. Sharing does not automatically add the folder to an account with another provider.</div>';
+        $this->assertStringContainsString('id="email" name="email" aria-describedby="shareIdentifierHelp" required placeholder="Enter email">'.$notice, $res->output_response[0]);
     }
     /**
      * @preserveGlobalState disabled
