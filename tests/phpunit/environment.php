@@ -36,7 +36,6 @@ class Hm_Test_Environment extends TestCase {
         $environment = Hm_Environment::getInstance();
         $reflection = new ReflectionClass($environment);
         $method = $reflection->getMethod('get_environment_variables');
-        $method->setAccessible(true);
         $env_vars = $method->invoke($environment);
         $expected = array_merge($_ENV, $_SERVER);
         $this->assertEquals($expected, $env_vars);

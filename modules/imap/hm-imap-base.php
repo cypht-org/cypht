@@ -488,17 +488,17 @@ class Hm_IMAP_Base {
                     $valid = true;
                 }
                 break;
-            case 'uid_list';
+            case 'uid_list':
                 if (preg_match("/^[0-9,*:]+$/", $val)) {
                     $valid = true;
                 }
                 break;
-            case 'mailbox';
+            case 'mailbox':
                 if (preg_match("/^[^\r\n]+$/", $val)) {
                     $valid = true;
                 }
                 break;
-            case 'keyword';
+            case 'keyword':
                 if (in_array(mb_strtoupper($val), $imap_keywords)) {
                     $valid = true;
                 }
