@@ -13,6 +13,7 @@ add_handler('calendar', 'process_add_event', true, 'calendar', 'get_calendar_dat
 add_handler('calendar', 'process_delete_event', true, 'calendar', 'get_calendar_date', 'after');
 add_handler('ajax_imap_message_content', 'vcalendar_check',  true, 'calendar', 'imap_message_content', 'after');
 add_handler('ajax_imap_message_content', 'conversation_calendar',  true, 'calendar', 'imap_message_conversation', 'after');
+add_handler('ajax_imap_message_conversation', 'conversation_calendar',  true, 'calendar', 'imap_message_conversation', 'after');
 /*add_output('ajax_imap_message_content', 'vcalendar_add_output', true, 'calendar', 'filter_message_headers', 'after');*/
 add_output('calendar', 'calendar_content', true, 'calendar', 'version_upgrade_checker', 'after');
 add_output('calendar', 'add_cal_event_form', true, 'calendar', 'version_upgrade_checker', 'after');

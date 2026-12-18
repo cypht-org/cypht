@@ -996,7 +996,11 @@ class Hm_JMAP {
         );
         if (!empty($msg['bodyStructure'])) {
             $this->msg_part_id = 0;
-            $attachments = conversation_attachments($this->parse_bodystructure_response($msg['bodyStructure']), $msg['id'], false);
+            $struct = $this->parse_bodystructure_response($msg['bodyStructure']);
+            if (conversation_event_part($struct) !== null) {
+                $res['type_msg'] = 'calendar';
+            }
+            $attachments = conversation_attachments($struct, $msg['id'], false);
             if ($attachments) {
                 $res['attachments'] = $attachments;
             }

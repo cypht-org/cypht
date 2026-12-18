@@ -8,8 +8,6 @@
 
 if (!defined('DEBUG_MODE')) { die(); }
 
-const CONVERSATION_LIST_LIMIT = 20;
-
 /**
  * Build a source list for sent folders
  * @subpackage imap/functions
@@ -1975,6 +1973,16 @@ if (!hm_exists('conversation_event_part')) {
     }
 }
 
+if (!hm_exists('is_conversation_event')) {
+    /**
+     * @param array $msg message list row
+     * @return bool true when the message has a calendar invitation
+     */
+    function is_conversation_event($msg) {
+        return ($msg['type_msg'] ?? '') === 'calendar' || preg_grep('/\.ics$/i', array_column($msg['attachments'] ?? array(), 'name'));
+    }
+}
+
 if (!hm_exists('conversation_events')) {
     /**
      * Events of a conversation, an updated invitation replaces the previous one
@@ -2216,45 +2224,10 @@ if (!hm_exists('conversation_search_ids')) {
     }
 }
 
-if (!hm_exists('complete_conversations')) {
-    /**
-     * Find the rest of the conversations of a message list, in its folder and
-     * in the folders holding the other side of the exchange
-     * @param object $mod Hm_Handler_Module
-     * @param object $mailbox Hm_Mailbox
-     * @param array $rows message list rows of one folder
-     * @param string $server_id IMAP server id
-     * @param bool $folder_page true to add the messages of the folder to the rows
-     * @param array $sort sort field and direction when the page is not the first one
-     * @return array
-     */
-    function complete_conversations($mod, $mailbox, $rows, $server_id, $folder_page = false, $sort = array()) {
-        if (!$rows) {
-            return $rows;
-        }
-        $first = reset($rows);
-        $folder = hex2bin($first['folder']);
-        $related = $mailbox->get_related_messages($folder, $rows, get_special_folders($mod, $server_id), CONVERSATION_LIST_LIMIT);
-        if ($folder_page && !$mailbox->supports_threads()) {
-            $rows = add_conversation_rows($rows, array_filter($related, function ($msg) use ($folder) {
-                return $msg['folder'] === $folder;
-            }), CONVERSATION_LIST_LIMIT, $sort);
-            $rows = array_map(function ($msg) use ($first) {
-                return array_merge($msg, array('server_id' => $first['server_id'], 'server_name' => $first['server_name'], 'folder' => $first['folder']));
-            }, $rows);
-        }
-        $uids = array_flip(array_column($rows, 'uid'));
-        $related = array_filter($related, function ($msg) use ($folder, $uids) {
-            return $msg['folder'] !== $folder || !isset($uids[$msg['uid']]);
-        });
-        return link_conversations($rows, $related, CONVERSATION_LIST_LIMIT);
-    }
-}
-
 if (!hm_exists('add_conversation_rows')) {
     /**
-     * Keep a conversation on a single page when the server only sorts messages:
-     * add its messages from the next pages, or remove it when a previous page has it
+     * Show a conversation on a single page when the server only sorts messages:
+     * add its messages from the next pages, not the ones a previous page has
      * @param array $rows message list rows
      * @param array $others other messages of the folder
      * @param int $max messages per conversation
@@ -2265,21 +2238,20 @@ if (!hm_exists('add_conversation_rows')) {
         $rows = array_values($rows);
         $field = array('ARRIVAL' => 'internal_date', 'DATE' => 'date')[$sort[0] ?? ''] ?? '';
         $start = conversation_time($rows[0], $field);
-        $res = array();
+        $others = array_filter($others, function ($msg) use ($field, $start, $sort) {
+            $time = conversation_time($msg, $field);
+            return !$field || ($sort[1] ? $time <= $start : $time >= $start);
+        });
+        $res = $rows;
         foreach (group_conversations(array_merge($rows, array_values($others))) as $group) {
-            $listed = array_intersect_key($group, $rows);
             $added = array_diff_key($group, $rows);
-            $previous = array_filter($added, function ($msg) use ($field, $start, $sort) {
-                $time = conversation_time($msg, $field);
-                return $field && ($sort[1] ? $time > $start : $time < $start);
-            });
-            if ($listed && (!$previous || count($group) > $max)) {
-                $room = max(0, $max - count($listed));
-                $res += $listed + ($room ? array_slice($added, -$room, null, true) : array());
+            $room = $max - count($group) + count($added);
+            if (count($added) < count($group) && $room > 0) {
+                $res += array_slice($added, -$room, null, true);
             }
         }
         ksort($res);
-        return $res ? array_values($res) : $rows;
+        return array_values($res);
     }
 }
 

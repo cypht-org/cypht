@@ -311,6 +311,9 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
                 $this->tool('conversation_collapse_all', 'arrows-collapse', 'Collapse all').
                 $this->tool('conversation_headers_all', 'card-list', 'Headers', ' aria-pressed="false"');
         }
+        elseif ($this->get('conversations_pending', false)) {
+            $tools = '<span class="conversation_loading spinner-border spinner-border-sm text-secondary" role="status"></span>';
+        }
 
         $this->out('conversation_display', '<section class="msg_conversation'.($total > 1 ? '' : ' is_single').'"'.$read.' aria-label="'.$this->trans($total > 1 ? 'Conversation' : 'Message').'">'.
             '<header class="conversation_bar">'.

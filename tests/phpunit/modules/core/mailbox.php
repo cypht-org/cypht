@@ -21,7 +21,6 @@ class Hm_Test_Mailbox extends TestCase {
     private $mock_user_config;
     private $mock_session;
     private $server_id = 'test_server_1';
-    private $searches = [];
 
     public function setUp(): void {
         define('IMAP_TEST', true);
@@ -408,104 +407,6 @@ class Hm_Test_Mailbox extends TestCase {
         $result = $mailbox->search('INBOX', 'ALL', [], 'date', true);
         
         $this->assertEquals([1, 2, 3], $result);
-    }
-
-    private function conversation_connection($threads, $special, $results, $references = []) {
-        $mock_imap = $this->createMock(Hm_IMAP::class);
-        $mock_imap->method('get_state')->willReturn('authenticated');
-        $mock_imap->method('select_mailbox')->willReturnCallback(function($name) use ($mock_imap) {
-            $mock_imap->selected_mailbox = ['name' => $name];
-            return true;
-        });
-        $mock_imap->method('get_threads')->willReturn($threads);
-        $mock_imap->method('get_special_use_mailboxes')->willReturn($special);
-        $mock_imap->method('get_mailbox_list')->willReturn(['INBOX' => [], 'Parent' => ['noselect' => true], 'Sent' => [], 'Trash' => [], 'Work' => []]);
-        $mock_imap->method('get_message_list')->willReturnCallback(function($uids) use ($references) {
-            return array_combine($uids, array_map(function($uid) use ($references) {
-                return ['uid' => $uid, 'message_id' => '<m'.$uid.'@x.com>', 'references' => $references[$uid] ?? ''];
-            }, $uids));
-        });
-        $mock_imap->method('search_mailboxes')->willReturnCallback(function($folders, $query) use ($results) {
-            $this->searches[] = [$folders, $query];
-            return $results;
-        });
-        return $mock_imap;
-    }
-
-    private function locations($messages) {
-        return array_map(function($msg) { return $msg['folder'].' '.$msg['uid']; }, $messages);
-    }
-
-    /**
-     * Test related messages with the THREAD extension
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_get_related_messages_with_threads() {
-        $mock_imap = $this->conversation_connection([['4', '9', '2'], ['5', '6']], ['sent' => 'Sent'], ['Sent' => ['3']]);
-        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
-        $related = $mailbox->get_related_messages('INBOX', [['uid' => '9', 'message_id' => '<m9@x.com>']], ['archive' => 'Old']);
-
-        $this->assertEquals(['INBOX 4', 'INBOX 2', 'Sent 3'], $this->locations($related));
-        $this->assertEquals(['Sent', 'Old'], $this->searches[0][0]);
-        $this->assertStringContainsString('"<m4@x.com>"', $this->searches[0][1]);
-    }
-
-    /**
-     * Test related messages without the THREAD extension
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_get_related_messages_without_threads() {
-        $mock_imap = $this->conversation_connection(false, ['sent' => 'Sent'], ['INBOX' => ['4', '9'], 'Sent' => ['3']]);
-        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
-        $related = $mailbox->get_related_messages('INBOX', [['uid' => '9', 'message_id' => '<m9@x.com>']]);
-
-        $this->assertEquals(['INBOX 4', 'Sent 3'], $this->locations($related));
-        $this->assertEquals(['INBOX', 'Sent'], $this->searches[0][0]);
-    }
-
-    /**
-     * Test a reply found in another folder leads to the start of the conversation
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_get_related_messages_follows_unknown_parents() {
-        $mock_imap = $this->conversation_connection([], ['sent' => 'Sent'], ['Sent' => ['3'], 'INBOX' => ['1', '9']], ['3' => '<m1@x.com>', '9' => '<m3@x.com>']);
-        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
-        $related = $mailbox->get_related_messages('INBOX', [['uid' => '9', 'message_id' => '<m9@x.com>', 'references' => '<m3@x.com>']]);
-
-        $this->assertEquals(['Sent 3', 'INBOX 1'], $this->locations($related));
-        $this->assertCount(2, $this->searches);
-        $this->assertEquals(['Sent', 'INBOX'], $this->searches[1][0]);
-        $this->assertStringNotContainsString('m9@x.com', $this->searches[1][1]);
-    }
-
-    /**
-     * Test related messages on a Gmail account
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_get_related_messages_on_gmail() {
-        $mock_imap = $this->conversation_connection(false, ['sent' => 'Sent', 'all' => 'All Mail'], ['All Mail' => ['3']]);
-        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
-        $rows = [['uid' => '9', 'google_thread_id' => '12'], ['uid' => '8', 'google_thread_id' => '12'], ['uid' => '7', 'google_thread_id' => '15']];
-
-        $this->assertEquals(['All Mail 3'], $this->locations($mailbox->get_related_messages('INBOX', $rows)));
-        $this->assertEquals([[['INBOX', 'All Mail'], 'OR X-GM-THRID 12 X-GM-THRID 15']], $this->searches);
-    }
-
-    /**
-     * Test the conversation of a message looks in every folder but Trash
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_get_conversation_searches_every_folder() {
-        $mock_imap = $this->conversation_connection([], ['sent' => 'Sent'], ['Work' => ['3']]);
-        $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);
-
-        $this->assertEquals(['INBOX 9', 'Work 3'], $this->locations($mailbox->get_conversation('INBOX', '9', ['trash' => 'Trash'])));
-        $this->assertEquals(['Sent', 'Work'], $this->searches[0][0]);
     }
 
     /**

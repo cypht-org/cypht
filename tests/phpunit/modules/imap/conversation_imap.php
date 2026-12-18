@@ -65,18 +65,4 @@ class Hm_Test_Conversation_Imap extends TestCase {
         $this->assertFalse($this->imap(array('thread=refs'), "A1 BAD no\r\n")->get_threads());
         $this->assertSame(array(), $this->imap(array('thread=refs'), "* THREAD\r\nA1 OK done\r\n")->get_threads());
     }
-
-    /**
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
-    public function test_search_mailboxes() {
-        $imap = $this->imap(array(), "* 4 EXISTS\r\nA1 OK done\r\n* SEARCH 3 4\r\nA2 OK done\r\nA3 NO missing\r\nA4 BAD no mailbox\r\nA5 OK done\r\n* SEARCH\r\nA6 OK done\r\n");
-        $found = $imap->search_mailboxes(array('INBOX', "bad\r\nname", 'Missing', 'Sent "x"'), 'ALL');
-        $this->assertSame(array('INBOX' => array('3', '4')), $found);
-        $this->assertCount(6, $imap->sent);
-        $this->assertSame('EXAMINE "Sent \\"x\\""', $imap->sent[4]);
-        $this->assertFalse($imap->selected_mailbox);
-        $this->assertSame(array(), $this->imap(array(), '')->search_mailboxes(array('INBOX'), ''));
-    }
 }

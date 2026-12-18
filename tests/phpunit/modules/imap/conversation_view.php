@@ -85,13 +85,18 @@ class Hm_Test_IMAP_Conversation_View extends TestCase {
      * @runInSeparateProcess
      */
     public function test_conversation_is_skipped_when_disabled() {
-        $test = new Handler_Test('imap_message_conversation', 'imap');
-        $test->post = array('imap_conversation' => true, 'imap_server_id' => 'srv1', 'imap_msg_uid' => 1, 'folder' => bin2hex('INBOX'));
-        $this->assertArrayNotHasKey('conversation_messages', $test->run()->handler_response);
-
-        $test->post = array('imap_server_id' => 'srv1', 'imap_msg_uid' => 1, 'folder' => bin2hex('INBOX'));
-        $test->user_config = array('conversation_view_setting' => true);
-        $this->assertArrayNotHasKey('conversation_messages', $test->run()->handler_response);
+        $run = function ($post, $user_config) {
+            $test = new Handler_Test('imap_message_conversation', 'imap');
+            $test->post = array_merge(array('imap_server_id' => 'srv1', 'imap_msg_uid' => 1, 'folder' => bin2hex('INBOX')), $post);
+            $test->user_config = $user_config;
+            $test->prep();
+            Hm_Handler_Modules::add('ajax_imap_message_content', 'imap_message_conversation', false, false, false, true, 'imap');
+            $test->module_exec->page = 'ajax_imap_message_content';
+            $test->module_exec->run_handler_modules($test->req_obj, $test->ses_obj, 'ajax_imap_message_content');
+            return $test->module_exec->handler_response;
+        };
+        $this->assertArrayNotHasKey('conversation_messages', $run(array('imap_conversation' => true), array()));
+        $this->assertArrayNotHasKey('conversation_messages', $run(array(), array('conversation_view_setting' => true)));
     }
 
     /**
@@ -110,6 +115,16 @@ class Hm_Test_IMAP_Conversation_View extends TestCase {
         $xpath = $this->render(array($this->message(1), $this->message(2)), 1);
         $this->assertEquals(0, $xpath->query('//*[contains(@class, "is_single")]')->length);
         $this->assertGreaterThan(0, $xpath->query('//*[contains(@class, "conversation_head") and @role="button"]')->length);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_single_message_shows_that_its_conversation_is_loading() {
+        $query = '//*[contains(@class, "conversation_tools")]/*[contains(@class, "conversation_loading")]';
+        $this->assertEquals(1, $this->render(array($this->message(1)), 1, array('conversations_pending' => true))->query($query)->length);
+        $this->assertEquals(0, $this->render(array($this->message(1)), 1)->query($query)->length);
     }
 
     /**

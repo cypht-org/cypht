@@ -228,12 +228,12 @@ class Hm_Test_IMAP_Conversation extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_conversations_of_a_previous_page_are_removed() {
+    public function test_messages_of_a_previous_page_are_not_added() {
         $rows = array($this->message(5), $this->message(4, '<m3@x.com>'));
         $others = array($this->message(9, '<m3@x.com>'));
-        $this->assertSame(array(5), array_column(add_conversation_rows($rows, $others, 20, array('ARRIVAL', true)), 'uid'));
+        $this->assertSame(array(5, 4), array_column(add_conversation_rows($rows, $others, 20, array('ARRIVAL', true)), 'uid'));
         $this->assertSame(array(5, 4, 9), array_column(add_conversation_rows($rows, $others, 20, array('ARRIVAL', false)), 'uid'));
         $this->assertSame(array(5, 4, 9), array_column(add_conversation_rows($rows, $others, 20, array('SUBJECT', true)), 'uid'));
-        $this->assertSame(array(4), array_column(add_conversation_rows(array($rows[1]), $others, 20, array('DATE', true)), 'uid'));
+        $this->assertSame(array(5, 4, 2), array_column(add_conversation_rows($rows, array($this->message(2, '<m3@x.com>')), 20, array('DATE', true)), 'uid'));
     }
 }

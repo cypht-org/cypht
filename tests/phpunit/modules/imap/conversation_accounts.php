@@ -20,6 +20,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         require_once APP_PATH.'modules/imap/hm-jmap.php';
         require_once APP_PATH.'modules/imap/hm-ews.php';
         require_once APP_PATH.'modules/core/hm-mailbox.php';
+        require_once APP_PATH.'modules/imap/hm-conversations.php';
     }
 
     private function inject($object, $values) {
@@ -123,14 +124,14 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $requests = array();
         $emails = array($this->email('e1', 'm2'), $this->email('e2', 'm1'), $this->email('e3', 'm3'), $this->email('e4', 'm4'));
         $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
-        $messages = $mailbox->get_conversation('INBOX', 'e2', array('trash' => 'Drafts'));
+        $messages = (new Hm_Conversations($mailbox, array('trash' => 'Drafts')))->get_messages('INBOX', 'e2');
 
         $this->assertSame(array('e2' => 'INBOX', 'e1' => 'Sent'), array_column($messages, 'folder', 'uid'));
         $this->assertCount(1, $requests);
         $this->assertSame(array('Email/get', 'Thread/get', 'Email/get'), array_column($requests[0], 0));
         $this->assertSame(array('e2'), $requests[0][0][1]['ids']);
 
-        $in_trash = $mailbox->get_conversation('Deleted', 'e3');
+        $in_trash = (new Hm_Conversations($mailbox))->get_messages('Deleted', 'e3');
         $this->assertSame('Deleted', $in_trash[0]['folder']);
     }
 
@@ -142,15 +143,48 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $requests = array();
         $emails = array($this->email('e1', 'm2', array('threadId' => 't1')), $this->email('e2', 'm1', array('threadId' => 't1')), $this->email('e3', 'm3', array('threadId' => 't1')));
         $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
-        $rows = array(array('uid' => 'e2', 'thread' => 't1'), array('uid' => 'e9', 'thread' => 't2'));
-        $related = $mailbox->get_related_messages('INBOX', $rows);
+        $related = $mailbox->get_conversation_messages('INBOX', array('e2', 'e9'), array('e2', 'e9'));
 
         $this->assertSame(array('Sent' => 'e1'), array_column($related, 'uid', 'folder'));
         $this->assertSame('t1', reset($related)['thread']);
         $this->assertCount(1, $requests);
         $this->assertSame(array('e2', 'e9'), $requests[0][0][1]['ids']);
-        $this->assertFalse($mailbox->supports_threads());
-        $this->assertSame(array(), $mailbox->get_related_messages('INBOX', array()));
+        $this->assertFalse($mailbox->get_threads('INBOX', 100));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_invitation() {
+        $requests = array();
+        $structure = $this->part('multipart/mixed', null, array('subParts' => array($this->part('text/plain', '1'), $this->part('text/calendar', '2'))));
+        $list = $this->jmap(array($this->email('e1', 'm1', array('bodyStructure' => $structure)), $this->email('e2', 'm1')), $requests)->get_message_list(array('e1', 'e2'));
+        $this->assertSame('calendar', $list['e1']['type_msg']);
+        $this->assertArrayNotHasKey('type_msg', $list['e2']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_imap_threads_depend_on_the_folder_size() {
+        $connection = new class {
+            public $selected_mailbox = array('name' => 'INBOX', 'detail' => array('exists' => '12'));
+            public $extensions = array('SORT');
+            public function is_supported($name) {
+                return in_array($name, $this->extensions);
+            }
+            public function get_threads() {
+                return array(array('1', '2'));
+            }
+        };
+        $mailbox = $this->mailbox('imap', $connection);
+        $this->assertSame(array(array('1', '2')), $mailbox->get_threads('INBOX', 12));
+        $this->assertFalse($mailbox->get_threads('INBOX', 11));
+        $this->assertFalse($mailbox->get_conversation_messages('INBOX', array('1')));
+        $connection->extensions = array();
+        $this->assertFalse($mailbox->get_threads('INBOX', 12));
     }
 
     /**
@@ -236,7 +270,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
             ),
             'GetFolder' => array($this->folder('sentid', 'Sent Items'), $this->folder('inboxid', 'Inbox')),
         ), $requests);
-        $messages = $this->mailbox('ews', $ews)->get_conversation('inbox', bin2hex('item2'));
+        $messages = (new Hm_Conversations($this->mailbox('ews', $ews)))->get_messages('inbox', bin2hex('item2'));
 
         $this->assertSame(array(bin2hex('item2'), bin2hex('item1')), array_column($messages, 'uid'));
         $this->assertSame(array('inbox', 'sentid'), array_column($messages, 'folder'));
@@ -273,8 +307,8 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
             ),
             'GetFolder' => array($this->folder('sentid', 'Sent Items'), $this->folder('inboxid', 'Inbox')),
         ), $requests);
-        $rows = array(array('uid' => bin2hex('item2'), 'thread' => 'conv1'), array('uid' => bin2hex('item5'), 'thread' => 'conv2'));
-        $related = $this->mailbox('ews', $ews)->get_related_messages('inbox', $rows);
+        $uids = array(bin2hex('item2'), bin2hex('item5'));
+        $related = $this->mailbox('ews', $ews)->get_conversation_messages('inbox', $uids, $uids);
 
         $this->assertSame(array(bin2hex('item1') => 'sentid', bin2hex('item4') => 'inbox'), array_column($related, 'folder', 'uid'));
         $this->assertSame(array('conv1', 'conv2'), array_column($related, 'thread'));
@@ -291,7 +325,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $requests = array();
         $error = '<m:GetItemResponseMessage ResponseClass="Error"><m:MessageText>Not found</m:MessageText><m:ResponseCode>ErrorItemNotFound</m:ResponseCode><m:Items/></m:GetItemResponseMessage>';
         $ews = $this->ews(array('GetItem' => array($error)), $requests);
-        $this->assertSame(array(), $this->mailbox('ews', $ews)->get_conversation('inbox', bin2hex('item2')));
+        $this->assertSame(array(), (new Hm_Conversations($this->mailbox('ews', $ews)))->get_messages('inbox', bin2hex('item2')));
     }
 
     /**

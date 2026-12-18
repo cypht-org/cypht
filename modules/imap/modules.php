@@ -14,3 +14,4 @@ require_once APP_PATH.'modules/imap/functions.php';
 require_once APP_PATH.'modules/imap/hm-imap.php';
 require_once APP_PATH.'modules/imap/hm-jmap.php';
 require_once APP_PATH.'modules/imap/hm-calendar-invite.php';
+require_once APP_PATH.'modules/imap/hm-conversations.php';

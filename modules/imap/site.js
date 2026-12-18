@@ -440,7 +440,8 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
                     } else {
                         Hm_Utils.tbody().append(row);
                     }
-                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim() || ['data-references', 'data-attachments'].some(name => tableRow.attr(name) !== row.attr(name))) {
+                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim() || ['data-references', 'data-attachments', ...Hm_MessagesStore.CONVERSATION_DATA].some(name => tableRow.attr(name) !== row.attr(name))) {
+                    row.find('input[type=checkbox]').prop('checked', tableRow.find('input[type=checkbox]').prop('checked'));
                     tableRow.replaceWith(row);
                 }
             }
@@ -465,7 +466,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
             const row = $(newMessage);
             triggerNewMessageEvent(row.data('uid'), row[0]);
         });
-    });
+    }, true);
 
     messages.forceGithubRefresh = false;
 
@@ -830,17 +831,48 @@ function updateConversationEvents(shown, fresh) {
     shown.find('.conversation_events').replaceWith(fresh.find('.conversation_events'));
 }
 
+function loadMessageConversation(uid, detail, callback) {
+    Hm_Ajax.request(
+        [
+            {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_conversation'},
+            {'name': 'imap_msg_uid', 'value': uid},
+            {'name': 'imap_server_id', 'value': detail.server_id},
+            {'name': 'folder', 'value': detail.folder}
+        ],
+        function(res) {
+            if (res.conversation_display) {
+                updateMessageConversation(res.conversation_display);
+                callback(res.conversation_display);
+            } else {
+                $('.conversation_loading').remove();
+            }
+        },
+        [],
+        true,
+        undefined,
+        true
+    );
+}
+
 function updateMessageConversation(html) {
     const shown = $('.msg_text .msg_conversation');
-    if (!html || !$('.msg_text').length) {
-        return;
-    }
-    if (!shown.length) {
-        showMessageConversation(html);
-        handleAttachementDownload();
-        return;
-    }
     const fresh = $(html);
+    const message = fresh.find('.conversation_item.is_current').attr('id');
+    const item = shown.find('.conversation_item.is_current')[0];
+    if (!item || item.id !== message) {
+        return;
+    }
+    const top = item.getBoundingClientRect().top;
+    replaceMessageConversation(shown, fresh);
+    const shift = document.getElementById(message).getBoundingClientRect().top - top;
+    const pane = $(item).parents().get().find(function(element) {
+        return element.scrollHeight > element.clientHeight && /auto|scroll/.test(getComputedStyle(element).overflowY);
+    });
+    (pane || document.scrollingElement).scrollTop += shift;
+}
+
+function replaceMessageConversation(shown, fresh) {
+    shown.find('.conversation_loading').remove();
     updateConversationEvents(shown, fresh);
     const ids = function(thread) {
         return thread.find('.conversation_item').get().map(function(item) { return item.id; }).join();
@@ -1192,13 +1224,23 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
                         });
                         modal.open();
                     }
-                    if (!noupdate) {
+                    // the cached version may come from a list with another view
+                    const changedView = !msg_part && res.msg_headers && Boolean(res.conversation_display) !== Boolean($('.msg_text .msg_conversation').length);
+                    const update = !noupdate || changedView;
+                    if (update) {
                         onSuccess(res);
-                    } else if (!msg_part && res.msg_text) {
-                        updateMessageConversation(res.conversation_display);
                     }
-                    if (!msg_part && (!noupdate || res.conversation_display)) {
-                        Hm_Utils.save_to_local_storage(getMessageStorageKey(uid), JSON.stringify(res));
+                    if (msg_part) {
+                        return;
+                    }
+                    const save = function(conversation) {
+                        Hm_Utils.save_to_local_storage(getMessageStorageKey(uid), JSON.stringify({...res, conversation_display: conversation}));
+                    };
+                    if (res.conversation_display && res.msg_text) {
+                        loadMessageConversation(uid, detail, save);
+                    }
+                    if (update) {
+                        save(res.conversation_display);
                     }
                 },
                 [],

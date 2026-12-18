@@ -1581,44 +1581,6 @@ if (!class_exists('Hm_IMAP')) {
         }
 
         /**
-         * Run the same search in several mailboxes without waiting for each response
-         * @param array $mailboxes mailbox names
-         * @param string $query search criteria
-         * @return array list of UIDs for each mailbox with results
-         */
-        public function search_mailboxes($mailboxes, $query) {
-            $found = array();
-            $mailboxes = array_filter($query ? $mailboxes : array(), function ($name) {
-                return $this->is_clean($name, 'mailbox');
-            });
-            foreach (array_chunk($mailboxes, 20) as $names) {
-                $number = $this->command_count;
-                foreach ($names as $name) {
-                    $this->send_command('EXAMINE "'.$this->utf7_encode(str_replace('"', '\"', $name)).'"'."\r\n");
-                    $this->send_command('UID SEARCH '.$query." NOT DELETED\r\n");
-                }
-                $this->current_command = false;
-                $this->command_count = $number;
-                foreach ($names as $name) {
-                    $this->command_count++;
-                    $selected = $this->check_response($this->get_response(false, true), true, false);
-                    $this->command_count++;
-                    $result = $this->get_response(false, true);
-                    if (!$selected || !$this->check_response($result, true, false)) {
-                        continue;
-                    }
-                    foreach ($result as $vals) {
-                        if (mb_strtoupper($vals[1] ?? '') == 'SEARCH' && count($vals) > 2) {
-                            $found[$name] = array_merge($found[$name] ?? array(), array_slice($vals, 2));
-                        }
-                    }
-                }
-                $this->selected_mailbox = false;
-            }
-            return $found;
-        }
-
-        /**
          * get the headers for the selected message
          * @param int $uid IMAP message UID
          * @param string $message_part IMAP message part number
@@ -2681,7 +2643,7 @@ if (!class_exists('Hm_IMAP')) {
          * @return array list of headers
          */
 
-        public function get_mailbox_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false, $trusted_senders=array(), $include_preview = false, $active_body_structure = true, $conversation_limit = 0) {
+        public function get_mailbox_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false, $trusted_senders=array(), $include_preview = false, $active_body_structure = true) {
             $result = array();
 
             /* select the mailbox if need be */
@@ -2722,14 +2684,8 @@ if (!class_exists('Hm_IMAP')) {
             }
             $total = count($uids);
 
-            $threads = $conversation_limit && $limit ? $this->get_threads() : false;
-            if ($threads) {
-                $oldest_first = !$rev && in_array($sort, array('ARRIVAL', 'DATE'), true);
-                list($total, $uids) = conversation_page_uids($uids, $threads, $offset, $limit, $conversation_limit, $oldest_first);
-            }
-
             /* reduce to one page */
-            elseif ($limit) {
+            if ($limit) {
                 $uids = array_slice($uids, $offset, $limit, true);
             }
 
