@@ -530,6 +530,37 @@ class Hm_Test_Hm_IMAP extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_mailbox_search_keeps_sort_order_without_sending_all_uids() {
+        $case = PolicyCases::forPolicy('imap-folder-search-pagination')['large-descending-folder'][0];
+        $input = $case['input'];
+        $imap = new class extends Hm_IMAP {
+            public $message_count;
+            public $command = '';
+            public function __construct() {}
+            public function is_supported($extension) { return $extension === 'SORT'; }
+            public function get_message_sort_order($sort='ARRIVAL', $reverse=true, $filter='ALL', $terms=array(), $exclude_deleted=true, $only_auto_bcc=false) {
+                return range($this->message_count, 1);
+            }
+            public function send_command($command, $no_prefix=false) { $this->command = $command; }
+            public function get_response($max=false, $chunked=false, $line_length=8192, $sort=false) {
+                return array(array('*', 'SEARCH', '2', '8', '15', '20001'), array());
+            }
+            protected function check_response($data, $chunked=false, $log_failures=true) { return true; }
+            public function get_message_list($uids, $raw=false, $include_content_body=false, $exclude_auto_bcc=true, $active_body_structure=true) {
+                return array_fill_keys($uids, 'header');
+            }
+        };
+        $imap->message_count = $input['messageCount'];
+        $imap->selected_mailbox = array('name' => 'INBOX', 'detail' => array());
+        $page = $imap->get_mailbox_page('INBOX', 'ARRIVAL', true, 'ALL', $input['offset'], $input['limit'], $input['keyword']);
+        $this->assertLessThan(1024, strlen($imap->command));
+        $this->assertStringContainsString('TEXT "needle"', $imap->command);
+        $this->assertSame(array($case['expected']['total'], array($case['expected']['uid'] => 'header')), $page);
+    }
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_get_mailbox_page() {
         $res = array(2, array(1731 => array(
             'uid' => '1731', 'flags' => '\Seen', 'internal_date' => '02-May-2017 16:32:24 -0500',
