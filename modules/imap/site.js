@@ -856,6 +856,47 @@ function loadMessageConversation(uid, detail, listPath, callback) {
     );
 }
 
+let conversationWatch = null;
+
+function watchMessageConversation(uid, detail, listPath, save) {
+    clearInterval(conversationWatch);
+    const folders = [...new Set([detail.folder, '494e424f58'])];
+    const known = {};
+    const check = function() {
+        if ($('.msg_conversation .conversation_item.is_current').attr('data-uid') != uid) {
+            clearInterval(conversationWatch);
+            return;
+        }
+        if (document.hidden) {
+            return;
+        }
+        folders.forEach(function(folder) {
+            Hm_Ajax.request(
+                [
+                    {'name': 'hm_ajax_hook', 'value': 'ajax_imap_folder_status'},
+                    {'name': 'imap_server_id', 'value': detail.server_id},
+                    {'name': 'folder', 'value': folder}
+                ],
+                function(res) {
+                    const status = Object.values(res.folder_status || {})[0];
+                    if (!status || status.uidnext === undefined) {
+                        return;
+                    }
+                    const state = status.uidnext + '_' + status.messages;
+                    if (known[folder] !== undefined && known[folder] !== state) {
+                        loadMessageConversation(uid, detail, listPath, save);
+                    }
+                    known[folder] = state;
+                },
+                [],
+                true
+            );
+        });
+    };
+    check();
+    conversationWatch = setInterval(check, 60000);
+}
+
 function updateMessageConversation(html) {
     const shown = $('.msg_text .msg_conversation');
     const fresh = $(html);
@@ -900,6 +941,14 @@ function replaceMessageConversation(shown, fresh) {
     fresh.find('.conversation_nav').replaceWith(shown.find('.conversation_nav'));
     fresh.find('.conversation_tools').append(shown.find('.close_inline_msg'));
     const open = shown.find('.conversation_item.is_open').get().map(function(item) { return item.id; });
+    shown.find('.conversation_item').not('.is_current').each(function() {
+        const item = $(this);
+        const placeholder = fresh.find('.conversation_item').filter(function() { return this.id === item.attr('id'); });
+        if (placeholder.length && item.find('.conversation_body').data('loaded')) {
+            item.toggleClass('is_last', placeholder.hasClass('is_last')).removeClass('is_hidden');
+            placeholder.replaceWith(item);
+        }
+    });
     shown.before(fresh).remove();
     prepareConversation(fresh);
     open.forEach(function(id) {
@@ -1005,12 +1054,36 @@ function setConversationItem(item, open) {
         conversationItemOpened(item);
         return;
     }
-    body.data('loaded', true).html(conversationSpinner);
-    fetchConversationMessage(item, function(res) {
+    const show = function(res) {
+        if (!res) {
+            body.data('loaded', false).empty();
+            setConversationItem(item, false);
+            return;
+        }
         const content = $('<div>').html(res.msg_text || '');
         content.find('.msg_text_inner').removeClass('msg_text_inner').addClass('conversation_text');
         body.html(content.html());
         conversationItemOpened(item);
+    };
+    const key = getMessageStorageKey(item.attr('data-uid'), 'imap_' + item.attr('data-server-id') + '_' + item.attr('data-folder'));
+    let cached = null;
+    try {
+        cached = JSON.parse(Hm_Utils.get_from_local_storage(key) || 'null');
+    } catch (e) {
+        cached = null;
+    }
+    const text = (cached && cached.msg_text) || Hm_Utils.get_from_local_storage(key + '_text');
+    body.data('loaded', true);
+    if (text) {
+        show({msg_text: text});
+        return;
+    }
+    body.html(conversationSpinner);
+    fetchConversationMessage(item, function(res) {
+        if (res && res.msg_text) {
+            Hm_Utils.save_to_local_storage(key + '_text', res.msg_text);
+        }
+        show(res);
     });
 }
 
@@ -1028,6 +1101,8 @@ function fetchConversationMessage(item, callback) {
         ],
         callback,
         [],
+        true,
+        undefined,
         true
     );
 }
@@ -1241,6 +1316,7 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
                     };
                     if (res.conversation_display && res.msg_text) {
                         loadMessageConversation(uid, detail, listParent || list_path, save);
+                        watchMessageConversation(uid, detail, listParent || list_path, save);
                     }
                     if (update) {
                         save(res.conversation_display);
