@@ -556,12 +556,16 @@ if (!class_exists('Hm_IMAP')) {
             $folders = array();
             $types = array('trash', 'sent', 'flagged', 'all', 'junk', 'archive', 'drafts');
             $command = 'LIST (SPECIAL-USE) "" "*"'."\r\n";
+            $cache = $type ? false : $this->check_cache($command);
+            if ($cache !== false) {
+                return $cache;
+            }
             $this->send_command($command);
             $res = $this->get_response(false, true);
             foreach ($res as $row) {
                 foreach ($row as $atom) {
                     if (in_array(mb_strtolower(mb_substr($atom, 1)), $types, true)) {
-                        $folder = array_pop($row);
+                        $folder = $this->utf7_decode(array_pop($row));
                         $name = mb_strtolower(mb_substr($atom, 1));
                         if ($type && $type == $name) {
                             return array($name => $folder);
@@ -571,7 +575,7 @@ if (!class_exists('Hm_IMAP')) {
                     }
                 }
             }
-            return $folders;
+            return $type ? $folders : $this->cache_return_val($folders, $command);
         }
 
         /**
@@ -1029,7 +1033,7 @@ if (!class_exists('Hm_IMAP')) {
             if ($active_body_structure) {
                 $command .= "BODYSTRUCTURE ";
             }
-            $command .= "BODY.PEEK[HEADER.FIELDS (SUBJECT X-AUTO-BCC FROM DATE CONTENT-TYPE X-PRIORITY TO LIST-ARCHIVE REFERENCES MESSAGE-ID IN-REPLY-TO X-SNOOZED X-SCHEDULE X-PROFILE-ID X-DELIVERY X-MS-EXCHANGE-CALENDAR-SERIES-INSTANCE-ID SENDER)]";
+            $command .= "BODY.PEEK[HEADER.FIELDS (SUBJECT X-AUTO-BCC FROM DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING X-PRIORITY TO LIST-ARCHIVE REFERENCES MESSAGE-ID IN-REPLY-TO X-SNOOZED X-SCHEDULE X-PROFILE-ID X-DELIVERY X-MS-EXCHANGE-CALENDAR-SERIES-INSTANCE-ID SENDER)]";
             if ($include_content_body) {
                 $command .= " BODY.PEEK[TEXT]<0.500>";
             }
@@ -1043,8 +1047,8 @@ if (!class_exists('Hm_IMAP')) {
             $res = $this->get_response(false, true);
             $status = $this->check_response($res, true);
             $tags = array('X-GM-MSGID' => 'google_msg_id', 'X-GM-THRID' => 'google_thread_id', 'X-GM-LABELS' => 'google_labels', 'UID' => 'uid', 'FLAGS' => 'flags', 'RFC822.SIZE' => 'size', 'INTERNALDATE' => 'internal_date');
-            $junk = array('X-AUTO-BCC', 'MESSAGE-ID', 'IN-REPLY-TO', 'REFERENCES', 'X-SNOOZED', 'X-SCHEDULE', 'X-PROFILE-ID', 'X-DELIVERY', 'LIST-ARCHIVE', 'SUBJECT', 'FROM', 'CONTENT-TYPE', 'TO', '(', ')', ']', 'X-PRIORITY', 'DATE', 'X-MS-EXCHANGE-CALENDAR-SERIES-INSTANCE-ID', 'SENDER');
-            $flds = array('x-auto-bcc' => 'x_auto_bcc', 'message-id' => 'message_id', 'in-reply-to' => 'in_reply_to', 'references' => 'references', 'x-snoozed' => 'x_snoozed', 'x-schedule' => 'x_schedule', 'x-profile-id' => 'x_profile_id', 'x-delivery' => 'x_delivery', 'list-archive' => 'list_archive', 'date' => 'date', 'from' => 'from', 'to' => 'to', 'subject' => 'subject', 'content-type' => 'content_type', 'x-priority' => 'x_priority', 'body' => 'content_body', 'type_msg' => 'type_msg');
+            $junk = array('X-AUTO-BCC', 'MESSAGE-ID', 'IN-REPLY-TO', 'REFERENCES', 'X-SNOOZED', 'X-SCHEDULE', 'X-PROFILE-ID', 'X-DELIVERY', 'LIST-ARCHIVE', 'SUBJECT', 'FROM', 'CONTENT-TYPE', 'CONTENT-TRANSFER-ENCODING', 'TO', '(', ')', ']', 'X-PRIORITY', 'DATE', 'X-MS-EXCHANGE-CALENDAR-SERIES-INSTANCE-ID', 'SENDER');
+            $flds = array('x-auto-bcc' => 'x_auto_bcc', 'message-id' => 'message_id', 'in-reply-to' => 'in_reply_to', 'references' => 'references', 'x-snoozed' => 'x_snoozed', 'x-schedule' => 'x_schedule', 'x-profile-id' => 'x_profile_id', 'x-delivery' => 'x_delivery', 'list-archive' => 'list_archive', 'date' => 'date', 'from' => 'from', 'to' => 'to', 'subject' => 'subject', 'content-type' => 'content_type', 'content-transfer-encoding' => 'content_transfer_encoding', 'x-priority' => 'x_priority', 'body' => 'content_body', 'type_msg' => 'type_msg');
             $flds['x-ms-exchange-calendar-series-instance-id'] = "x_ms_exchange_calendar_series_instance_id";
             $flds['sender'] = "sender";
             $headers = array();
@@ -1062,6 +1066,7 @@ if (!class_exists('Hm_IMAP')) {
                     $in_reply_to = '';
                     $x_priority = 0;
                     $content_type = '';
+                    $content_transfer_encoding = '';
                     $to = '';
                     $flags = '';
                     $internal_date = '';
@@ -1080,11 +1085,13 @@ if (!class_exists('Hm_IMAP')) {
                     $body_founded = false;
                     $flds['type_msg'] = '';
                     $bodystructure_found = false;
+                    $parts = array();
                     for ($i=0;$i<$count;$i++) {
                         if ($vals[$i] == 'BODYSTRUCTURE' && !$bodystructure_found) {
                             $bodystructure_found = true;
 
                             $struct = new Hm_IMAP_Struct(array_slice($vals, $i + 1), $this);
+                            $parts = $struct->data();
 
                             $calendar_parts = $struct->search(array('type' => 'text', 'subtype' => 'calendar'), true);
 
@@ -1128,6 +1135,13 @@ if (!class_exists('Hm_IMAP')) {
                             if (! empty($content)) {
                                 if (substr($content, 0, 3) == "<0>") {
                                     $content = substr($content, 3);
+                                }
+                                if (trim($content_type)) {
+                                    $content = 'Content-Type: '.trim($content_type)."\r\n".
+                                        (trim($content_transfer_encoding) ? 'Content-Transfer-Encoding: '.trim($content_transfer_encoding)."\r\n" : '')."\r\n".$content;
+                                }
+                                elseif (!preg_match('/^--\S+\r?\nContent-/mi', $content)) {
+                                    $content = "\r\n".$content;
                                 }
                                 $parser = new MailMimeParser();
                                 $str_parser = $parser->parse($content, false);
@@ -1210,7 +1224,9 @@ if (!class_exists('Hm_IMAP')) {
                         else {
                             $headers[$uid] = array_map(array($this, 'decode_fld'), $headers[$uid]);
                         }
-
+                        if ($attachments = conversation_attachments($parts, $uid, false)) {
+                            $headers[$uid]['attachments'] = $attachments;
+                        }
 
                     }
                 }
@@ -1534,6 +1550,34 @@ if (!class_exists('Hm_IMAP')) {
                 return $this->cache_return_val($res, $cache_command);
             }
             return $res;
+        }
+
+        /**
+         * Use the THREAD extension to find the conversations of the selected mailbox
+         * @return array|false lists of UIDs, without the messages that are alone, or false when not supported
+         */
+        public function get_threads() {
+            $algorithm = $this->is_supported('THREAD=REFS') ? 'REFS' : 'REFERENCES';
+            if (!$this->is_supported('THREAD='.$algorithm)) {
+                return false;
+            }
+            $command = 'UID THREAD '.$algorithm." US-ASCII UNDELETED\r\n";
+            $cache = $this->check_cache($command);
+            if ($cache !== false) {
+                return $cache;
+            }
+            $this->send_command($command);
+            $result = $this->get_response(false, true, 8192, true);
+            if (!$this->check_response($result, true)) {
+                return false;
+            }
+            $threads = array();
+            foreach ($result as $vals) {
+                if (mb_strtoupper($vals[1] ?? '') == 'THREAD') {
+                    $threads = array_merge($threads, $this->parse_thread_response(implode(' ', array_slice($vals, 2)), $algorithm == 'REFERENCES'));
+                }
+            }
+            return $this->cache_return_val($threads, $command);
         }
 
         /**

@@ -106,13 +106,18 @@ if (!defined("IMAP_TEST")) {
         public function connect() { self::$connect_calls++; if (self::$allow_connection) { $this->connected = true; return true; } return false; }
         public function show_debug() {}
         public function get_mailbox_status() { return null; }
-        public function get_mailbox_list() { return null; }
+        public function get_mailbox_list($lsub=false, $mailbox='', $keyword='*', $children_capability=true) { return null; }
         public function select_mailbox() { return null; }
         public function get_mailbox_page() { return null; }
         public function mailbox_subscription() { return null; }
         public function is_supported() { return null; }
         public function get_message_sort_order() { return null; }
         public function search() { return null; }
+        public function server_support_children_capability() { return true; }
+        public function get_threads() { return false; }
+        public function search_mailboxes() { return array(); }
+        public function get_special_use_mailboxes() { return array(); }
+        public function get_message_list($uids, $raw=false, $include_content_body=false, $exclude_auto_bcc=true) { return array(); }
         public function sort_by_fetch() { return null; }
         public function message_action() { return null; }
     }

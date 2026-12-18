@@ -623,14 +623,46 @@ class Hm_Mailbox {
         }
     }
 
-    public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true) {
+    /**
+     * Let the server group the messages of a folder by conversation
+     * @param string $folder folder id
+     * @param int $max_size largest number of messages in the folder
+     * @return array|false lists of UIDs, without the messages that are alone, or false when not available
+     */
+    public function get_threads($folder, $max_size) {
+        if ($this->type !== self::TYPE_IMAP || ! $this->connection->is_supported('SORT') || ! $this->select_folder($folder)) {
+            return false;
+        }
+        return $this->connection->selected_mailbox['detail']['exists'] > $max_size ? false : $this->connection->get_threads();
+    }
+
+    /**
+     * Get the messages of the conversations some messages belong to, when the server knows them
+     * @param string $folder folder of the messages
+     * @param array $msg_ids message UIDs
+     * @param array $skip message UIDs to leave out
+     * @return array|false list of messages with a folder key, or false when not available
+     */
+    public function get_conversation_messages($folder, $msg_ids, $skip = []) {
+        if ($this->type === self::TYPE_IMAP || ! $this->authed()) {
+            return false;
+        }
+        return array_filter($this->connection->get_conversation($msg_ids, $folder, $skip), function($msg) use ($folder, $skip) {
+            return $msg['folder'] !== $folder || ! in_array($msg['uid'], $skip);
+        });
+    }
+
+    public function get_message_list($folder, $msg_ids, $exclude_auto_bcc = true, $include_preview = false, $active_body_structure = true) {
         if (! $this->select_folder($folder)) {
             return [];
         }
-        if ($this->is_imap()) {
-            return $this->connection->get_message_list($msg_ids, exclude_auto_bcc: $exclude_auto_bcc);
-        } else {
+        if ($this->type === self::TYPE_JMAP) {
             return $this->connection->get_message_list($msg_ids);
+        }
+        if ($this->is_imap()) {
+            return $this->connection->get_message_list($msg_ids, false, $include_preview, $exclude_auto_bcc, $active_body_structure);
+        } else {
+            return $this->connection->get_message_list($msg_ids, $include_preview);
         }
     }
 

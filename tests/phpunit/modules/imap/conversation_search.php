@@ -1,0 +1,216 @@
+<?php
+
+use PHPUnit\Framework\TestCase;
+
+class Hm_Test_IMAP_Conversation_Search extends TestCase {
+
+    private $specials = array('sent' => 'Sent', 'trash' => 'Trash', 'junk' => 'Spam');
+
+    public function setUp(): void {
+        require_once APP_PATH.'modules/core/message_functions.php';
+        require_once APP_PATH.'modules/imap/functions.php';
+        require_once APP_PATH.'modules/imap/hm-conversations.php';
+    }
+
+    private function message($uid, $id, $references = '', $extra = array()) {
+        return array_merge(array(
+            'uid' => $uid,
+            'message_id' => '<'.$id.'@x.com>',
+            'references' => implode(' ', array_map(function ($name) { return '<'.$name.'@x.com>'; }, array_filter(explode(' ', $references)))),
+            'in_reply_to' => '',
+            'date' => date('r', 1765000000 + $uid * 60),
+            'internal_date' => date('r', 1765000000 + $uid * 60),
+            'server_id' => 'srv1',
+            'server_name' => 'Work',
+        ), $extra);
+    }
+
+    private function mailbox($folders, $threads = false, $exposed = array()) {
+        return new class($folders, $threads, $exposed) {
+            public $searches = array();
+            public $page = array();
+            public $delay = 0;
+            private $folders;
+            private $threads;
+            private $exposed;
+            public function __construct($folders, $threads, $exposed) {
+                $this->folders = $folders;
+                $this->threads = $threads;
+                $this->exposed = $exposed;
+            }
+            public function get_threads($folder, $max_size) {
+                return $this->threads;
+            }
+            public function get_conversation_messages($folder, $uids, $skip = array()) {
+                return false;
+            }
+            public function get_special_use_mailboxes() {
+                return $this->exposed;
+            }
+            public function get_folders() {
+                return array_map(function ($messages) { return array('noselect' => $messages === null); }, $this->folders);
+            }
+            public function get_messages(...$args) {
+                $this->page = $args;
+                return array(count($this->folders[$args[0]]), $this->get_message_list($args[0], array_slice(array_column($this->folders[$args[0]], 'uid'), $args[4], $args[5])));
+            }
+            public function get_message_list($folder, $uids) {
+                return array_filter(array_column($this->folders[$folder], null, 'uid'), function ($uid) use ($uids) { return in_array($uid, $uids); }, ARRAY_FILTER_USE_KEY);
+            }
+            public function search($folder, $target, $terms, $sort = null, $reverse = null) {
+                $this->searches[] = array($folder, $target, $terms, $sort, $reverse);
+                usleep($this->delay);
+                if ($sort) {
+                    return array_column($this->folders[$folder], 'uid');
+                }
+                return array_column(array_filter($this->folders[$folder], function ($msg) use ($terms) {
+                    preg_match_all('/<[^>]+>/', $terms[0][0], $ids);
+                    preg_match_all('/X-GM-THRID (\d+)/', $terms[0][0], $threads);
+                    return array_intersect($ids[0], explode(' ', $msg['message_id'].' '.$msg['references'])) || in_array($msg['google_thread_id'] ?? '', $threads[1]);
+                }), 'uid');
+            }
+        };
+    }
+
+    private function names($messages) {
+        return array_map(function ($msg) { return $msg['folder'].' '.$msg['uid']; }, array_values($messages));
+    }
+
+    private function in_folder($messages, $folder) {
+        return array_map(function ($msg) use ($folder) { return $msg + array('folder' => bin2hex($folder)); }, $messages);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_page_of_conversations() {
+        $mailbox = $this->mailbox(array('INBOX' => array_map(function ($uid) { return $this->message($uid, 'm'.$uid); }, array(9, 8, 7, 1))), array(array(1, 9)));
+        list($total, $messages) = (new Hm_Conversations($mailbox))->get_page('INBOX', 'ARRIVAL', true, 'UNSEEN', 0, 2, 'plan', array('bob@x.com'), true);
+        $this->assertSame(3, $total);
+        $this->assertSame(array(9, 1, 8), array_column($messages, 'uid'));
+        $this->assertSame(array(array('INBOX', 'UNSEEN', array(array('TEXT', 'plan'), array('FROM', 'NOT bob@x.com')), 'ARRIVAL', true)), $mailbox->searches);
+        $this->assertSame(array(), $mailbox->page);
+        $this->assertSame(array(3, array()), (new Hm_Conversations($mailbox))->get_page('INBOX', 'ARRIVAL', true, 'ALL', 10, 2));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_page_of_messages_when_the_server_does_not_group_them() {
+        $mailbox = $this->mailbox(array('INBOX' => array($this->message(9, 'm9'), $this->message(8, 'm8'), $this->message(7, 'm7'))));
+        list($total, $messages) = (new Hm_Conversations($mailbox))->get_page('INBOX', 'ARRIVAL', true, 'ALL', 0, 2, false, null, true, false);
+        $this->assertSame(3, $total);
+        $this->assertSame(array(9, 8), array_column($messages, 'uid'));
+        $this->assertSame(array('INBOX', 'ARRIVAL', true, 'ALL', 0, 2, false, null, true, false), $mailbox->page);
+        $this->assertSame(array(), $mailbox->searches);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_list_is_completed_from_the_sent_folder() {
+        $rows = array($this->message(9, 'c', 'a b'), $this->message(8, 'alone'));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Sent' => array($this->message(3, 'b', 'a'), $this->message(2, 'other')), 'Work' => array($this->message(4, 'd', 'a b c'))), array());
+        $res = (new Hm_Conversations($mailbox, $this->specials))->complete('INBOX', $this->in_folder($rows, 'INBOX'), true);
+        $this->assertSame(array(9, 8), array_column($res, 'uid'));
+        $this->assertSame(array('Sent 3'), $this->names($res[0]['conversation_related']));
+        $this->assertSame(array(), $res[1]['conversation_related']);
+        $this->assertSame(array('Sent'), array_column($mailbox->searches, 0));
+        list($query, $since) = $mailbox->searches[0][2][0];
+        $this->assertStringEndsWith('HEADER REFERENCES "<alone@x.com>" SINCE', $query);
+        $this->assertSame(date('j-M-Y', strtotime($rows[1]['date']) - Hm_Conversations::LIST_DAYS * 86400), $since);
+        $this->assertSame(array(), (new Hm_Conversations($mailbox))->complete('INBOX', array()));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_list_receives_the_messages_of_the_next_pages() {
+        $rows = array($this->message(9, 'c', 'a b'), $this->message(8, 'alone'));
+        $mailbox = $this->mailbox(array('INBOX' => array_merge($rows, array($this->message(2, 'b', 'a')))));
+        $res = (new Hm_Conversations($mailbox))->complete('INBOX', $this->in_folder($rows, 'INBOX'), true);
+        $this->assertSame(array(9, 8, 2), array_column($res, 'uid'));
+        $this->assertSame(bin2hex('INBOX'), $res[2]['folder']);
+        $this->assertSame($res[0]['conversation'], $res[2]['conversation']);
+
+        $res = (new Hm_Conversations($mailbox))->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertSame(array(9, 8), array_column($res, 'uid'));
+        $this->assertSame(array('INBOX 2'), $this->names($res[0]['conversation_related']));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_search_stops_after_the_time_limit() {
+        $rows = array($this->message(9, 'c', 'a b'));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Sent' => array($this->message(3, 'b', 'a'))), array());
+        $res = (new Hm_Conversations($mailbox, $this->specials, -1))->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertSame(array(9), array_column($res, 'uid'));
+        $this->assertSame(array(), $res[0]['conversation_related']);
+        $this->assertSame(array(), $mailbox->searches);
+        $this->assertSame(array('INBOX 9'), $this->names((new Hm_Conversations($mailbox, $this->specials, -1))->get_messages('INBOX', 9)));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_folder_is_not_searched_when_it_would_go_beyond_the_time_limit() {
+        $rows = array($this->message(9, 'c', 'a b'));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Sent' => array($this->message(3, 'b', 'a')), 'Archive' => array()), false);
+        $mailbox->delay = 150000;
+        (new Hm_Conversations($mailbox, array('sent' => 'Sent', 'archive' => 'Archive'), 0.25))->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertSame(array('INBOX'), array_column($mailbox->searches, 0));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_time_limit_does_not_include_the_page() {
+        $rows = array($this->message(9, 'c', 'a b'));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Sent' => array($this->message(3, 'b', 'a'))), array());
+        $conversations = new Hm_Conversations($mailbox, $this->specials, 0.2);
+        usleep(300000);
+        $res = $conversations->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertSame(array('Sent 3'), $this->names($res[0]['conversation_related']));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_messages_of_every_folder() {
+        $mailbox = $this->mailbox(array(
+            'INBOX' => array($this->message(9, 'c', 'b')),
+            'Sent' => array($this->message(3, 'b', 'a')),
+            'Work' => array($this->message(1, 'a')),
+            'Parent' => null,
+            'Trash' => array($this->message(5, 'd', 'a b c')),
+            'Spam' => array($this->message(6, 'e', 'a b c')),
+        ));
+        $conversations = new Hm_Conversations($mailbox, $this->specials);
+        $this->assertSame(array('INBOX 9', 'Sent 3', 'Work 1'), $this->names($conversations->get_messages('INBOX', 9)));
+        $this->assertSame(array('INBOX', 'Sent', 'Work', 'INBOX', 'Sent', 'Work'), array_column($mailbox->searches, 0));
+        $this->assertSame(array(), $conversations->get_messages('INBOX', 99));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_gmail_searches_its_own_threads() {
+        $thread = array('google_thread_id' => '77');
+        $rows = array($this->message(9, 'c', '', $thread));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Work' => array($this->message(1, 'a', '', $thread)), 'All' => array($this->message(3, 'b', '', $thread), $this->message(4, 'x', '', array('google_thread_id' => '8')))), false, array('all' => 'All'));
+        $res = (new Hm_Conversations($mailbox))->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertSame(array('All 3'), $this->names($res[0]['conversation_related']));
+        $this->assertSame(array('INBOX', 'All'), array_column($mailbox->searches, 0));
+        $this->assertSame('X-GM-THRID 77 SINCE', $mailbox->searches[0][2][0][0]);
+    }
+}

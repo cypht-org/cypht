@@ -774,6 +774,7 @@ function Message_List() {
     };
 
     this.toggle_msg_controls = function() {
+        if (window.syncConversationSelection) syncConversationSelection();
         if ($('input[type=checkbox]', $('.message_table')).filter(function() {return this.checked; }).length > 0) {
             $('.msg_controls').addClass('d-flex');
             $('.msg_controls').removeClass('d-none');
@@ -874,9 +875,11 @@ function Message_List() {
             row = $('.'+Hm_Utils.clean_selector(class_name));
             if (action_type == 'flag') {
                 $('.icon', row).html(hm_flag_image_src());
+                row.addClass('flagged');
             }
             else {
                 $('.icon', row).empty();
+                row.removeClass('flagged');
             }
             flagged++;
 
@@ -990,15 +993,17 @@ function Message_List() {
         }
     };
 
-    this.message_action = function(action_type) {
+    this.message_action = function(action_type, ids = []) {
         var msg_list = $('.message_table');
-        var selected = [];
+        var selected = [...ids];
         var current_list = self.filter_list();
-        $('input[type=checkbox]', msg_list).each(function() {
-            if (this.checked) {
-                selected.push($(this).val());
-            }
-        });
+        if (!selected.length) {
+            $('input[type=checkbox]', msg_list).each(function() {
+                if (this.checked) {
+                    selected.push($(this).val());
+                }
+            });
+        }
 
         if (action_type == 'delete') {
             // Extract server_id and folder from first selected message for trash check

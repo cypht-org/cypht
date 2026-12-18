@@ -28,14 +28,18 @@ var ks_select_msg = function() {
     Hm_Message_List.toggle_msg_controls();
 };
 
+var ks_msg_rows = function(rows) {
+    return rows.not('[data-conversation-role="member"]');
+};
+
 var ks_prev_msg_list = function() {
     var focused = $(document.activeElement);
     if (focused.prop('tagName').toLowerCase() != 'tr') {
-        var row = $('.message_table tbody tr').last();
+        var row = ks_msg_rows($('.message_table tbody tr')).last();
         row.focus();
     }
     else {
-        focused.prev().focus();
+        ks_msg_rows(focused.prevAll()).first().focus();
     }
 };
 
@@ -61,11 +65,11 @@ var ks_load_msg = function() {
 var ks_next_msg_list = function() {
     var focused = $(document.activeElement);
     if (focused.prop('tagName').toLowerCase() != 'tr') {
-        var row = $('.message_table tbody tr').first();
+        var row = ks_msg_rows($('.message_table tbody tr')).first();
         row.focus();
     }
     else {
-        focused.next().focus();
+        ks_msg_rows(focused.nextAll()).first().focus();
     }
 };
 

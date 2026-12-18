@@ -147,6 +147,19 @@ class Hm_Handler_process_unread_on_open extends Hm_Handler_Module {
 }
 
 /**
+ * Process "conversation_view" setting for the message view page in the settings page
+ * @subpackage imap/handler
+ */
+class Hm_Handler_process_conversation_view_setting extends Hm_Handler_Module {
+    public function process() {
+        function conversation_view_callback($val) {
+            return $val;
+        }
+        process_site_setting('conversation_view', $this, 'conversation_view_callback', false, true);
+    }
+}
+
+/**
  * Process "simple message parts" setting for the message view page in the settings page
  * @subpackage imap/handler
  */
@@ -642,6 +655,17 @@ class Hm_Handler_imap_message_list_type extends Hm_Handler_Module {
                         $title[] = sprintf('Page %d', $this->get('list_page', 0));
                     }
                     $this->out('mailbox_list_title', $title);
+                    if (conversation_view_enabled($this->user_config, ($this->request->get['list_parent'] ?? '') ?: $path)) {
+                        $this->out('mailbox_list_links', array(
+                            array(
+                                'label' => $details['name'],
+                                'path' => 'imap_'.$parts[1].'_'.bin2hex('INBOX'),
+                                'type' => $title[0] === 'EWS' ? 'Exchange' : $title[0],
+                                'account' => $details['user'] ?? ''
+                            ),
+                            array('label' => $label ?: $folder, 'path' => $path)
+                        ));
+                    }
                 }
 
                 if ($this->module_is_supported("contacts") && strtoupper($folder) == 'INBOX') {
@@ -838,7 +862,7 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
         $msgs = array();
         $list_page = 1;
         $include_content_body = false;
-        $include_preview = $this->user_config->get('active_preview_message_setting', false);
+        $include_preview = $this->user_config->get('active_preview_message_setting', $this->get('conversation_list', false));
         $ceo_use_detect_ceo_fraud = $this->user_config->get('ceo_use_detect_ceo_fraud_setting', false);
         $active_body_structure = $this->user_config->get('active_body_structure_setting', true);
         if ($include_preview || $ceo_use_detect_ceo_fraud) {
@@ -861,6 +885,8 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
             $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
             if ($mailbox && $mailbox->authed()) {
                 $this->out('imap_mailbox_page_path', $path);
+                $conversations = $this->get('conversation_list', false) ? new Hm_Conversations($mailbox, get_special_folders($this, $form['imap_server_id'])) : false;
+                $get_page = $conversations ? array($conversations, 'get_page') : array($mailbox, 'get_messages');
                 if (isset($this->request->get['screen_emails']) && hex2bin($form['folder']) == 'INBOX' && $this->module_is_supported("contacts")) {
                     $contacts = $this->get('contact_store');
                     $contact_list = $contacts->getAll();
@@ -868,9 +894,9 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
                     $existingEmails = array_map(function($c){
                         return $c->value('email_address');
                     },$contact_list);
-                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, $existingEmails, $include_content_body, $active_body_structure);
+                    list($total, $results) = $get_page(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, $existingEmails, $include_content_body, $active_body_structure);
                 } else {
-                    list($total, $results) = $mailbox->get_messages(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, null, $include_content_body, $active_body_structure);
+                    list($total, $results) = $get_page(hex2bin($form['folder']), $sort, $rev, $filter, $offset, $limit, $keyword, null, $include_content_body, $active_body_structure);
                 }
                 foreach ($results as $msg) {
                     $msg['server_id'] = $form['imap_server_id'];
@@ -909,6 +935,15 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
                     $this->out('imap_folder_detail', array_merge($folder, array('offset' => $offset, 'limit' => $limit)));
                 }
                 $this->out('folder_status', array('imap_'.$form['imap_server_id'].'_'.$form['folder'] => $mailbox->get_folder_state()));
+                if ($conversations && !empty($this->request->post['imap_conversation'])) {
+                    $this->session->close_early();
+                    $add_rows = $filter === 'ALL' && !$keyword && !isset($this->request->get['screen_emails']);
+                    $msgs = $conversations->complete(hex2bin($form['folder']), $msgs, $add_rows, $offset ? array($sort, $rev) : array());
+                }
+                elseif ($conversations) {
+                    $msgs = link_conversations($msgs, array(), Hm_Conversations::LIST_LIMIT);
+                    $this->out('conversations_pending', true);
+                }
             }
             $this->out('imap_mailbox_page', $msgs);
             $this->out('list_page', $list_page);
@@ -1515,6 +1550,7 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                 continue;
             }
             $enable_exclude_auto_bcc = $this->user_config->get('enable_exclude_auto_bcc_setting', DEFAULT_SETTING_ENABLE_EXCLUDE_AUTO_BCC);
+            $include_preview = $this->get('conversation_list', false) && $this->user_config->get('active_preview_message_setting', true);
 
             $search_folders = $expand_search ? array_keys($mailbox->get_folders()) : [hex2bin($folders[$key])];
             $remaining = $limit;
@@ -1532,7 +1568,8 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                     $uids = array_slice($uids, 0, $limit);
                 }
 
-                $headers = $mailbox->get_message_list($folder, $uids, $enable_exclude_auto_bcc);
+                $headers = $mailbox->get_message_list($folder, $uids, $enable_exclude_auto_bcc, $include_preview);
+                $found = [];
                 foreach ($uids as $uid) {
                     if (isset($headers[$uid])) {
                         $msg = $headers[$uid];
@@ -1543,10 +1580,18 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                     }
                     $msg['server_id'] = $id;
                     $msg['server_name'] = $details['name'];
-                    $msg['folder'] = $folders[$key];
-                    $messages[] = $msg;
+                    $msg['folder'] = bin2hex($folder);
+                    $found[] = $msg;
                 }
                 $status['imap_'.$id.'_'.bin2hex($folder)] = $mailbox->get_folder_state(); // faster than get_folder_status; search already fetches folder state
+                if ($this->get('conversation_list', false) && !$expand_search && !empty($this->request->post['imap_conversation'])) {
+                    $found = (new Hm_Conversations($mailbox, get_special_folders($this, $id)))->complete($folder, $found);
+                }
+                elseif ($this->get('conversation_list', false)) {
+                    $found = link_conversations($found, array(), Hm_Conversations::LIST_LIMIT);
+                    $this->out('conversations_pending', !$expand_search);
+                }
+                $messages = array_merge($messages, $found);
             }
         }
 
@@ -2265,6 +2310,152 @@ class Hm_Handler_imap_store_reply_details extends Hm_Handler_Module {
             $this->session->set(sprintf('reply_details_imap_%s_%s_%s', $server_id, $folder, $uid),
                 array('ts' => time(), 'msg_struct' => $msg_struct_current, 'msg_text' => $msg_text, 'msg_headers' => $msg_headers));
         }
+    }
+}
+
+/**
+ * Group the messages of an e-mail list by conversation when the conversation view is enabled
+ * @subpackage imap/handler
+ */
+class Hm_Handler_conversation_list extends Hm_Handler_Module {
+    private $combined = array('combined_inbox', 'unread', 'email', 'flagged', 'junk', 'snoozed', 'trash', 'sent', 'drafts', 'tag');
+
+    public function process() {
+        $path = $this->get_path();
+        $is_folder = (bool) preg_match('/^imap_\w+_.+$/', $path);
+        if ($this->page === 'message_list' && !$is_folder && !in_array($path, $this->combined, true)) {
+            return;
+        }
+        $enabled = conversation_view_enabled($this->user_config, $path);
+        if ($this->page === 'message_list') {
+            $this->out('conversation_list_toggle', $enabled ? 'list' : 'conversation');
+        }
+        if (!$enabled) {
+            return;
+        }
+        $is_own = $this->is_own_mail($path, $is_folder);
+        if ($this->page === 'message_list') {
+            $this->out('message_list_class', 'conversation_list'.($is_folder ? '' : ' conversation_list_combined').($is_own ? ' conversation_list_own' : ''));
+        }
+        $this->out('conversation_list', true);
+        $this->out('conversation_list_own', $is_own);
+    }
+
+    private function get_path() {
+        if (!empty($this->request->post['imap_server_id']) && !empty($this->request->post['folder'])) {
+            return 'imap_'.$this->request->post['imap_server_id'].'_'.$this->request->post['folder'];
+        }
+        if ($this->page === 'ajax_imap_tag_data') {
+            return 'tag';
+        }
+        return ($this->request->post['list_path'] ?? '') ?: ($this->request->get['list_path'] ?? '');
+    }
+
+    private function is_own_mail($path, $is_folder) {
+        if (!$is_folder) {
+            return in_array($path, array('sent', 'drafts'), true);
+        }
+        list(, $server_id, $folder) = explode('_', $path, 3);
+        return ctype_xdigit($folder) && is_own_mail_folder(pack('H*', $folder), get_special_folders($this, $server_id));
+    }
+}
+
+/**
+ * Switch a message list between messages and conversations
+ * @subpackage imap/handler
+ */
+class Hm_Handler_process_conversation_list_mode extends Hm_Handler_Module {
+    public function process() {
+        list($success, $form) = $this->process_form(array('list_path'));
+        if (!$success || !array_key_exists('conversation_view', $this->request->post)) {
+            return;
+        }
+        $enabled = (bool) $this->request->post['conversation_view'];
+        $modes = $this->user_config->get('conversation_list_modes', array());
+        unset($modes[$form['list_path']]);
+        if ($enabled !== (bool) $this->user_config->get('conversation_view_setting', false)) {
+            $modes[$form['list_path']] = $enabled;
+        }
+        $this->user_config->set('conversation_list_modes', $modes);
+        $this->session->record_unsaved('Message list view updated');
+        $this->out('conversation_list_mode', $enabled);
+    }
+}
+
+/**
+ * Show a message in the conversation layout, alone with the message content
+ * page and with the rest of its conversation otherwise
+ * @subpackage imap/handler
+ */
+class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
+    public function process() {
+        $alone = $this->page === 'ajax_imap_message_content';
+        list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
+        if (!$success || ($alone && empty($this->request->post['imap_conversation']))) {
+            return;
+        }
+        $list_path = ($this->request->post['list_path'] ?? '') ?: 'imap_'.$form['imap_server_id'].'_'.$form['folder'];
+        if (!conversation_view_enabled($this->user_config, $list_path)) {
+            return;
+        }
+        $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
+        if (!$mailbox || !$mailbox->authed()) {
+            return;
+        }
+        $mailbox->set_read_only(true);
+        $current = hex2bin($form['folder']);
+        $specials = get_special_folders($this, $form['imap_server_id']);
+        $mark_own = function ($msg) use ($specials) {
+            $msg['own'] = is_own_mail_folder($msg['folder_name'] ?? $msg['folder'], $specials) || is_own_mail_folder($msg['folder'], $specials) ||
+                (bool) preg_match('/\\\\(Sent|Draft)/', $msg['google_labels'] ?? '');
+            return $msg;
+        };
+        if (!$alone) {
+            $this->session->close_early();
+        }
+        $messages = $alone ? array() : (new Hm_Conversations($mailbox, $specials))->get_messages($current, $form['imap_msg_uid']);
+        $messages = array_slice(sort_conversation_messages(array_map($mark_own, $messages)), -Hm_Conversations::VIEW_LIMIT);
+        $displayed = array_filter($messages, function ($msg) use ($current, $form) {
+            return $msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid'];
+        });
+        if (!$displayed) {
+            $message = $mailbox->get_message_list($current, array($form['imap_msg_uid']), false, true);
+            if (!$message) {
+                return;
+            }
+            array_unshift($messages, $mark_own(array_merge(reset($message), array('folder' => $current))));
+        }
+        $text_only = $this->user_config->get('text_only_setting', false);
+        $position = null;
+        foreach ($messages as $index => $msg) {
+            $messages[$index] += array('attachments' => array());
+            $is_current = $msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid'];
+            if ($is_current) {
+                $position = $index;
+            }
+            elseif ($index !== array_key_last($messages) && !is_conversation_event($msg)) {
+                continue;
+            }
+            if ($alone) {
+                $struct = $this->get('msg_struct', array()) ?: array();
+            }
+            else {
+                list($struct, $text_struct, $text) = $mailbox->get_structured_message($msg['folder'], $msg['uid'], false, $text_only) ?: array(array(), null, null);
+                if (!$is_current && is_string($text) && mb_strtolower($text_struct['type'] ?? '') === 'text') {
+                    $messages[$index]['body'] = array('text' => $text, 'subtype' => mb_strtolower($text_struct['subtype'] ?? 'plain'));
+                }
+            }
+            $messages[$index]['attachments'] = conversation_attachments($struct ?: array(), $msg['uid']);
+            $part = conversation_event_part($struct ?: array());
+            $messages[$index]['event'] = $part === null ? array() : (new Hm_Calendar_Invite())->parse($mailbox->get_message_content($msg['folder'], $msg['uid'], $part));
+        }
+        $this->out('conversation_messages', $messages);
+        $this->out('conversations_pending', $alone);
+        $this->out('conversation_events', conversation_events($messages, $position));
+        $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
+        $this->out('conversation_server_id', $form['imap_server_id']);
+        $this->out('conversation_archive_folder', $specials['archive'] ?? '');
+        $this->out('conversation_mark_read', !$this->user_config->get('unread_on_open_setting', false));
     }
 }
 
