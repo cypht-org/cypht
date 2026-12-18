@@ -1822,7 +1822,8 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '<div>';
         $share_folder_modal .= '<input type="radio" name="identifier" value="user" id="identifierUser" checked>';
         $share_folder_modal .= '<label for="identifierUser">'.$this->trans('User').':</label>';
-        $share_folder_modal .= '<input type="text" class="form-control d-inline-block" id="email" name="email" required placeholder="Enter email">';
+        $share_folder_modal .= '<input type="text" class="form-control d-inline-block" id="email" name="email" aria-describedby="shareIdentifierHelp" required placeholder="Enter email">';
+        $share_folder_modal .= '<div id="shareIdentifierHelp" class="form-text mb-2">'.$this->trans('The recipient must be recognized by your mail server and able to access it. Sharing does not automatically add the folder to an account with another provider.').'</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '<div>';
         $share_folder_modal .= '<input type="radio" name="identifier" value="all" id="identifierAll">';

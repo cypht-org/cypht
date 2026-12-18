@@ -266,6 +266,22 @@ class Hm_IMAP_Parser extends Hm_IMAP_Base {
             $imap_command = 'LIST';
         }
         $namespaces = $this->get_namespaces();
+        $shared_folder = false;
+        $encoded_mailbox = $this->utf7_encode($mailbox);
+        foreach ($namespaces as $nsvals) {
+            $prefix = $nsvals['prefix'];
+            $delim = $nsvals['delim'];
+            if ($nsvals['class'] === 'personal' || $prefix === '' || $delim === '') {
+                continue;
+            }
+            if (substr($prefix, -strlen($delim)) === $delim) {
+                $prefix = substr($prefix, 0, -strlen($delim));
+            }
+            if ($prefix !== '' && ($encoded_mailbox === $prefix || strpos($encoded_mailbox, $prefix.$delim) === 0)) {
+                $shared_folder = true;
+                break;
+            }
+        }
         foreach ($namespaces as $nsvals) {
 
             /* build IMAP command */
@@ -284,7 +300,11 @@ class Hm_IMAP_Parser extends Hm_IMAP_Base {
             elseif ($mailbox) {
                 $namespace .= $mailbox.$delim;
             }
-            if ($this->is_supported('LIST-STATUS')) {
+            if ($shared_folder && $this->is_supported('LIST-STATUS')) {
+                /* Some servers omit virtual shared folders when STATUS or SPECIAL-USE is requested. */
+                $status = $this->is_supported('LIST-EXTENDED') ? ' RETURN (CHILDREN)' : '';
+            }
+            elseif ($this->is_supported('LIST-STATUS')) {
                 $status = ' RETURN (';
                 if ($this->is_supported('LIST-EXTENDED')) {
                     $status .= 'CHILDREN ';
@@ -297,7 +317,6 @@ class Hm_IMAP_Parser extends Hm_IMAP_Base {
             else {
                 $status = '';
             }
-
             if (!$children_capability && $namespace) {
                 $commands[] = array($imap_command.' " " "'.$namespace."$keyword\"$status\r\n", $namespace);
             } else {
