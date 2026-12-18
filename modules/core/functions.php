@@ -70,6 +70,7 @@ function interface_langs() {
         'zh-Hans' => 'Chinese Simplified',
         'zh-TW' => 'Traditional Chinese',
         'rw' => 'Kinyarwanda',
+        'sv' => 'Swedish',
     );
 }}
 
