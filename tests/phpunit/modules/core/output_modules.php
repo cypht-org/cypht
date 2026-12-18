@@ -992,6 +992,27 @@ class Hm_Test_Core_Output_Modules extends TestCase {
         $test = new Output_Test('modals', 'core');
         $res = $test->run();
         $html = $res->output_response[0];
+        $this->assertStringContainsString('id="shareFolderModal"', $html);
+        $this->assertStringContainsString('id="shareForm"', $html);
+        $this->assertStringContainsString('id="saveAclPermissions"', $html);
+        $this->assertStringContainsString('id="shareAclEditorModal"', $html);
+        $this->assertStringContainsString('id="shareAclEditorModalLabel"', $html);
+        $this->assertStringContainsString('id="editAclForm"', $html);
+        $this->assertStringContainsString('id="editAclRecipient"', $html);
+        $this->assertStringContainsString('id="updateAclPermissions"', $html);
+        $shareModalPosition = strpos($html, 'id="shareFolderModal"');
+        $grantFormPosition = strpos($html, 'id="shareForm"');
+        $editModalPosition = strpos($html, 'id="shareAclEditorModal"');
+        $editFormPosition = strpos($html, 'id="editAclForm"');
+        $this->assertTrue($shareModalPosition < $grantFormPosition && $grantFormPosition < $editModalPosition);
+        $this->assertTrue($editModalPosition < $editFormPosition);
+        $document = new DOMDocument();
+        $document->loadHTML($html);
+        $xpath = new DOMXPath($document);
+        $grantFormModal = $xpath->query('//*[@id="shareForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
+        $editFormModal = $xpath->query('//*[@id="editAclForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
+        $this->assertSame('shareFolderModal', $grantFormModal->getAttribute('id'));
+        $this->assertSame('shareAclEditorModal', $editFormModal->getAttribute('id'));
         $aclRights = [
             'Lookup' => ['id' => 'accessLookup', 'code' => 'l'],
             'Read' => ['id' => 'accessRead', 'code' => 'r'],
