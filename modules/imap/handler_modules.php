@@ -655,7 +655,7 @@ class Hm_Handler_imap_message_list_type extends Hm_Handler_Module {
                         $title[] = sprintf('Page %d', $this->get('list_page', 0));
                     }
                     $this->out('mailbox_list_title', $title);
-                    if ($this->user_config->get('conversation_view_setting', false)) {
+                    if (conversation_view_enabled($this->user_config, ($this->request->get['list_parent'] ?? '') ?: $path)) {
                         $this->out('mailbox_list_links', array(
                             array(
                                 'label' => $details['name'],
@@ -2321,23 +2321,34 @@ class Hm_Handler_conversation_list extends Hm_Handler_Module {
     private $combined = array('combined_inbox', 'unread', 'email', 'flagged', 'junk', 'snoozed', 'trash', 'sent', 'drafts', 'tag');
 
     public function process() {
-        if (!$this->user_config->get('conversation_view_setting', false)) {
+        $path = $this->get_path();
+        $is_folder = (bool) preg_match('/^imap_\w+_.+$/', $path);
+        if ($this->page === 'message_list' && !$is_folder && !in_array($path, $this->combined, true)) {
             return;
         }
-        $path = $this->request->get['list_path'] ?? '';
-        if (!empty($this->request->post['imap_server_id']) && !empty($this->request->post['folder'])) {
-            $path = 'imap_'.$this->request->post['imap_server_id'].'_'.$this->request->post['folder'];
+        $enabled = conversation_view_enabled($this->user_config, $path);
+        if ($this->page === 'message_list') {
+            $this->out('conversation_list_toggle', $enabled ? 'list' : 'conversation');
         }
-        $is_folder = (bool) preg_match('/^imap_\w+_.+$/', $path);
+        if (!$enabled) {
+            return;
+        }
         $is_own = $this->is_own_mail($path, $is_folder);
         if ($this->page === 'message_list') {
-            if (!$is_folder && !in_array($path, $this->combined, true)) {
-                return;
-            }
             $this->out('message_list_class', 'conversation_list'.($is_folder ? '' : ' conversation_list_combined').($is_own ? ' conversation_list_own' : ''));
         }
         $this->out('conversation_list', true);
         $this->out('conversation_list_own', $is_own);
+    }
+
+    private function get_path() {
+        if (!empty($this->request->post['imap_server_id']) && !empty($this->request->post['folder'])) {
+            return 'imap_'.$this->request->post['imap_server_id'].'_'.$this->request->post['folder'];
+        }
+        if ($this->page === 'ajax_imap_tag_data') {
+            return 'tag';
+        }
+        return ($this->request->post['list_path'] ?? '') ?: ($this->request->get['list_path'] ?? '');
     }
 
     private function is_own_mail($path, $is_folder) {
@@ -2350,6 +2361,28 @@ class Hm_Handler_conversation_list extends Hm_Handler_Module {
 }
 
 /**
+ * Switch a message list between messages and conversations
+ * @subpackage imap/handler
+ */
+class Hm_Handler_process_conversation_list_mode extends Hm_Handler_Module {
+    public function process() {
+        list($success, $form) = $this->process_form(array('list_path'));
+        if (!$success || !array_key_exists('conversation_view', $this->request->post)) {
+            return;
+        }
+        $enabled = (bool) $this->request->post['conversation_view'];
+        $modes = $this->user_config->get('conversation_list_modes', array());
+        unset($modes[$form['list_path']]);
+        if ($enabled !== (bool) $this->user_config->get('conversation_view_setting', false)) {
+            $modes[$form['list_path']] = $enabled;
+        }
+        $this->user_config->set('conversation_list_modes', $modes);
+        $this->session->record_unsaved('Message list view updated');
+        $this->out('conversation_list_mode', $enabled);
+    }
+}
+
+/**
  * Show a message in the conversation layout, alone with the message content
  * page and with the rest of its conversation otherwise
  * @subpackage imap/handler
@@ -2357,11 +2390,12 @@ class Hm_Handler_conversation_list extends Hm_Handler_Module {
 class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
     public function process() {
         $alone = $this->page === 'ajax_imap_message_content';
-        if (($alone && empty($this->request->post['imap_conversation'])) || !$this->user_config->get('conversation_view_setting', false)) {
+        list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
+        if (!$success || ($alone && empty($this->request->post['imap_conversation']))) {
             return;
         }
-        list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
-        if (!$success) {
+        $list_path = ($this->request->post['list_path'] ?? '') ?: 'imap_'.$form['imap_server_id'].'_'.$form['folder'];
+        if (!conversation_view_enabled($this->user_config, $list_path)) {
             return;
         }
         $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);

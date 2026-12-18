@@ -492,3 +492,21 @@ function setupConversationList() {
 
     const timer = setInterval(() => table.isConnected ? render() : clearInterval(timer), 60000);
 }
+
+$(document).on('click', '.conversation_toggle', function(event) {
+    event.preventDefault();
+    const path = getListPathParam();
+    Hm_Ajax.request(
+        [
+            {'name': 'hm_ajax_hook', 'value': 'ajax_conversation_list_mode'},
+            {'name': 'list_path', 'value': path},
+            {'name': 'conversation_view', 'value': $(this).data('mode') === 'conversation' ? 1 : 0}
+        ],
+        () => {
+            [`${path}_`, MSG_CACHE_PREFIX].forEach((prefix) => {
+                Object.keys(sessionStorage).filter(key => key.startsWith(window.location.pathname + prefix)).forEach(key => sessionStorage.removeItem(key));
+            });
+            window.location.reload();
+        }
+    );
+});

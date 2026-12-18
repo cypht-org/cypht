@@ -108,6 +108,20 @@ class Hm_Output_imap_custom_controls extends Hm_Output_Module {
 }
 
 /**
+ * Button to switch a message list between messages and conversations
+ * @subpackage imap/output
+ */
+class Hm_Output_conversation_list_toggle extends Hm_Output_Module {
+    protected function output() {
+        $mode = $this->get('conversation_list_toggle');
+        if ($mode) {
+            $label = $this->trans($mode === 'list' ? 'Show as messages' : 'Show as conversations');
+            $this->out('list_view_control', '<a class="conversation_toggle" data-mode="'.$mode.'" title="'.$label.'" aria-label="'.$label.'" href="#"><i class="bi bi-'.($mode === 'list' ? 'list-ul' : 'chat-square-text').'"></i></a>');
+        }
+    }
+}
+
+/**
  * Format a message part body for display
  * @subpackage imap/output
  */

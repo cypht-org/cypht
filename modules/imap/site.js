@@ -598,7 +598,8 @@ function preFetchMessageContent(msgPart, uid, path) {
         {'name': 'imap_server_id', 'value': detail.server_id},
         {'name': 'folder', 'value': detail.folder},
         {'name': 'imap_prefetch', 'value': true},
-        {'name': 'imap_conversation', 'value': msgPart ? 0 : 1}
+        {'name': 'imap_conversation', 'value': msgPart ? 0 : 1},
+        {'name': 'list_path', 'value': getParam('list_parent') || path}
     ], (res) => {
         Hm_Utils.save_to_local_storage(getMessageStorageKey(uid, path), JSON.stringify(res));
     }, null, true)
@@ -831,13 +832,14 @@ function updateConversationEvents(shown, fresh) {
     shown.find('.conversation_events').replaceWith(fresh.find('.conversation_events'));
 }
 
-function loadMessageConversation(uid, detail, callback) {
+function loadMessageConversation(uid, detail, listPath, callback) {
     Hm_Ajax.request(
         [
             {'name': 'hm_ajax_hook', 'value': 'ajax_imap_message_conversation'},
             {'name': 'imap_msg_uid', 'value': uid},
             {'name': 'imap_server_id', 'value': detail.server_id},
-            {'name': 'folder', 'value': detail.folder}
+            {'name': 'folder', 'value': detail.folder},
+            {'name': 'list_path', 'value': listPath}
         ],
         function(res) {
             if (res.conversation_display) {
@@ -1208,7 +1210,8 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
                 {'name': 'imap_msg_part', 'value': msg_part},
                 {'name': 'imap_server_id', 'value': detail.server_id},
                 {'name': 'folder', 'value': detail.folder},
-                {'name': 'imap_conversation', 'value': msg_part ? 0 : 1}],
+                {'name': 'imap_conversation', 'value': msg_part ? 0 : 1},
+                {'name': 'list_path', 'value': listParent || list_path}],
                 function(res) {
                     if (res.msg_text === '<div class="msg_text_inner"></div>' && noupdate) {
                         const modal = new Hm_Modal({
@@ -1237,7 +1240,7 @@ var get_message_content = function(msg_part, uid, list_path, listParent, detail,
                         Hm_Utils.save_to_local_storage(getMessageStorageKey(uid), JSON.stringify({...res, conversation_display: conversation}));
                     };
                     if (res.conversation_display && res.msg_text) {
-                        loadMessageConversation(uid, detail, save);
+                        loadMessageConversation(uid, detail, listParent || list_path, save);
                     }
                     if (update) {
                         save(res.conversation_display);

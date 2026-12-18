@@ -1754,6 +1754,17 @@ if (!hm_exists('is_imap_trash_folder')) {
     }
 }
 
+if (!hm_exists('conversation_view_enabled')) {
+    /**
+     * @param object $user_config user settings
+     * @param string $list_path message list
+     * @return bool the choice made for the list, or the one of the settings page
+     */
+    function conversation_view_enabled($user_config, $list_path) {
+        return (bool) ($user_config->get('conversation_list_modes', array())[$list_path] ?? $user_config->get('conversation_view_setting', false));
+    }
+}
+
 if (!hm_exists('message_ids_search_query')) {
     /**
      * Build an IMAP SEARCH query matching messages whose Message-ID, In-Reply-To

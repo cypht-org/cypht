@@ -2130,6 +2130,7 @@ class Hm_Output_message_list_heading extends Hm_Output_Module {
             $refresh_link = '';
             $search_field = '';
         }
+        $refresh_link .= $this->get('list_view_control', '');
         $list_title = mailbox_list_breadcrumb($this);
         if (!$list_title) {
             $list_title = implode('<i class="bi bi-caret-right-fill path_delim"></i>', array_map(function($v) { return $this->trans($v); },

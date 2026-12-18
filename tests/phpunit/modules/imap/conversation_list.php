@@ -45,9 +45,9 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
         return (new DOMXPath($doc))->query('//tr')->item(0);
     }
 
-    private function run_handler($path, $enabled = true, $page = 'message_list') {
+    private function run_handler($path, $enabled = true, $page = 'message_list', $modes = array()) {
         $test = new Handler_Test('conversation_list', 'imap');
-        $test->user_config = array('conversation_view_setting' => $enabled);
+        $test->user_config = array('conversation_view_setting' => $enabled, 'conversation_list_modes' => $modes);
         $test->get = $path === null ? array() : array('list_path' => $path);
         $test->prep();
         Hm_Handler_Modules::add($page, 'conversation_list', false, false, false, true, 'imap');
@@ -117,6 +117,62 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
         $res = $this->run_handler(null, true, 'ajax_imap_folder_display');
         $this->assertTrue($res['conversation_list']);
         $this->assertArrayNotHasKey('message_list_class', $res);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_each_list_has_its_own_mode() {
+        $inbox = 'imap_srv1_494e424f58';
+        $res = $this->run_handler($inbox, true, 'message_list', array($inbox => false));
+        $this->assertArrayNotHasKey('conversation_list', $res);
+        $this->assertSame('conversation', $res['conversation_list_toggle']);
+        $res = $this->run_handler('unread', false, 'message_list', array('unread' => true));
+        $this->assertTrue($res['conversation_list']);
+        $this->assertSame('list', $res['conversation_list_toggle']);
+        $this->assertArrayNotHasKey('conversation_list', $this->run_handler($inbox, false, 'message_list', array('unread' => true)));
+        $this->assertArrayNotHasKey('conversation_list_toggle', $this->run_handler('feeds'));
+        $this->assertArrayNotHasKey('conversation_list_toggle', $this->run_handler($inbox, true, 'ajax_imap_folder_display'));
+        $this->assertTrue($this->run_handler($inbox, false, 'ajax_imap_tag_data', array('tag' => true))['conversation_list']);
+    }
+
+    private function change_mode($post, $user_config = array()) {
+        $test = new Handler_Test('process_conversation_list_mode', 'imap');
+        $test->post = $post;
+        $test->user_config = $user_config;
+        $handler = $test->run();
+        return array($handler->handler_response['conversation_list_mode'] ?? null, $handler->user_config->get('conversation_list_modes'));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_mode_is_saved_when_it_differs_from_the_setting() {
+        $this->assertSame(array(true, array('unread' => true)), $this->change_mode(array('list_path' => 'unread', 'conversation_view' => true)));
+        $this->assertSame(array(false, array('sent' => true)), $this->change_mode(array('list_path' => 'unread', 'conversation_view' => false), array('conversation_list_modes' => array('unread' => true, 'sent' => true))));
+        $this->assertSame(array(false, array('unread' => false)), $this->change_mode(array('list_path' => 'unread', 'conversation_view' => false), array('conversation_view_setting' => true)));
+        $this->assertNull($this->change_mode(array('list_path' => 'unread'))[0]);
+        $this->assertNull($this->change_mode(array('conversation_view' => true))[0]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_mode_button() {
+        $test = new Output_Test('conversation_list_toggle', 'imap');
+        $this->assertArrayNotHasKey('list_view_control', $test->run()->output_data);
+        $test->handler_response = array('conversation_list_toggle' => 'list');
+        $button = $test->run()->output_data['list_view_control'];
+        $this->assertStringContainsString('data-mode="list" title="Show as messages"', $button);
+        $test->handler_response = array('conversation_list_toggle' => 'conversation');
+        $this->assertStringContainsString('data-mode="conversation" title="Show as conversations"', $test->run()->output_data['list_view_control']);
+
+        $test = new Output_Test('message_list_heading', 'core');
+        $test->handler_response = array('list_path' => 'unread', 'list_view_control' => $button);
+        $this->assertStringContainsString($button, implode('', $test->run()->output_response));
     }
 
     /**

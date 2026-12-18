@@ -95,8 +95,11 @@ class Hm_Test_IMAP_Conversation_View extends TestCase {
             $test->module_exec->run_handler_modules($test->req_obj, $test->ses_obj, 'ajax_imap_message_content');
             return $test->module_exec->handler_response;
         };
+        $path = 'imap_srv1_'.bin2hex('INBOX');
         $this->assertArrayNotHasKey('conversation_messages', $run(array('imap_conversation' => true), array()));
         $this->assertArrayNotHasKey('conversation_messages', $run(array(), array('conversation_view_setting' => true)));
+        $this->assertArrayNotHasKey('conversation_messages', $run(array('imap_conversation' => true), array('conversation_view_setting' => true, 'conversation_list_modes' => array($path => false))));
+        $this->assertArrayNotHasKey('conversation_messages', $run(array('imap_conversation' => true, 'list_path' => 'unread'), array('conversation_list_modes' => array($path => true))));
     }
 
     /**
