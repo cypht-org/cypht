@@ -91,7 +91,7 @@ Nux_Quick_Services::add('mailcom', array(
     'auth' => 'login',
     'smtp' => array(
         'server' => 'smtp.mail.com',
-        'port' => 587,
+        'port' => 465,
         'tls' => true
     )
 ));
@@ -114,7 +114,7 @@ Nux_Quick_Services::add('gmx', array(
     'server' => 'imap.gmx.com',
     'type' => 'imap',
     'tls' => true,
-    'port' => 143,
+    'port' => 993,
     'name' => 'GMX',
     'auth' => 'login',
     'smtp' => array(
