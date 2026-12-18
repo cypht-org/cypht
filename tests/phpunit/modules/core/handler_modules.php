@@ -314,6 +314,16 @@ class Hm_Test_Core_Handler_Modules extends TestCase {
     /**
      * @preserveGlobalState disabled
      * @runInSeparateProcess
+     */
+    public function test_user_can_disable_shared_sessions() {
+        $test = new Handler_Test('user_sessions_settings', 'core');
+        $test->post = array('save_settings' => true, 'shared_sessions' => false);
+        $res = $test->run();
+        $this->assertFalse($res->handler_response['new_user_settings']['shared_sessions_setting']);
+    }
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
      * @dataProvider settings_persistence_cases
      */
     public function test_process_save_form($case) {
