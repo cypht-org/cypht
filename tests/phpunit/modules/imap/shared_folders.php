@@ -2,7 +2,77 @@
 
 use PHPUnit\Framework\TestCase;
 
+class Hm_Test_Acl_Imap_List {
+    public static $imap;
+    public static function init($config, $session) {}
+    public static function dump($id, $credentials) { return ['user' => 'user', 'pass' => 'pass']; }
+    public static function get_cache($cache, $id) { return false; }
+    public static function connect($id, $cache, $user, $pass) { return new self(); }
+    public function get_connection() { return self::$imap; }
+}
+
 class Hm_Test_IMAP_Shared_Folders extends TestCase {
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_acl_update_and_removal() {
+        require_once APP_PATH.'modules/imap/handler_modules.php';
+
+        class_alias(Hm_Test_Acl_Imap_List::class, 'Hm_IMAP_List');
+        Hm_Test_Acl_Imap_List::$imap = new class {
+            public $calls = [];
+            public $result = true;
+            public function delete_acl($folder, $identifier) {
+                $this->calls[] = ['remove', $folder, $identifier];
+                return $this->result;
+            }
+            public function set_acl($folder, $identifier, $rights) {
+                $this->calls[] = ['add', $folder, $identifier, $rights];
+                return $this->result;
+            }
+            public function get_acl($folder) { return ['remaining' => 'Read']; }
+        };
+        $parent = (object) [
+            'session' => null, 'cache' => null, 'site_config' => null, 'user_config' => null,
+            'request' => (object) ['post' => [
+                'imap_server_id' => '1', 'imap_folder' => 'Shared', 'identifier' => 'recipient',
+                'action' => 'remove',
+            ]],
+        ];
+
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertSame([['remove', 'Shared', 'recipient']], Hm_Test_Acl_Imap_List::$imap->calls);
+        $this->assertTrue($handler->get('imap_acl_update_success'));
+        $this->assertSame(['remaining' => 'Read'], $handler->get('imap_folders_permissions'));
+
+        $parent->request->post['action'] = 'add';
+        $parent->request->post['permissions'] = 'lr';
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertSame(['add', 'Shared', 'recipient', 'lr'], end(Hm_Test_Acl_Imap_List::$imap->calls));
+        $this->assertTrue($handler->get('imap_acl_update_success'));
+
+        $parent->request->post['permissions'] = '';
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertCount(2, Hm_Test_Acl_Imap_List::$imap->calls);
+        $this->assertNull($handler->get('imap_acl_update_success'));
+
+        $parent->request->post['action'] = 'unknown';
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertCount(2, Hm_Test_Acl_Imap_List::$imap->calls);
+
+        $parent->request->post['action'] = 'remove';
+        Hm_Test_Acl_Imap_List::$imap->result = false;
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertNull($handler->get('imap_acl_update_success'));
+        $this->assertNull($handler->get('imap_folders_permissions'));
+    }
+
     public function test_shared_namespace_expansion() {
         $process = proc_open(
             array(PHP_BINARY, '-d', 'display_errors=0', APP_PATH.'tests/phpunit/imap_shared_folders_runner.php'),

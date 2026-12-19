@@ -1793,8 +1793,8 @@ class Hm_Output_modals extends Hm_Output_Module {
         $html = '';
         foreach ($rights as [$label, $code, $id]) {
             $checked = $defaultRead && $code === 'r' ? ' checked' : '';
-            $html .= '<div><input type="checkbox" class="acl-right-option" id="'.$idPrefix.$id.'" value="'.$code.'"'.$checked.'>';
-            $html .= '<label for="'.$idPrefix.$id.'">'.$this->trans($label).'</label></div>';
+            $html .= '<div class="form-check"><input type="checkbox" class="form-check-input acl-right-option" id="'.$idPrefix.$id.'" value="'.$code.'"'.$checked.'>';
+            $html .= '<label class="form-check-label" for="'.$idPrefix.$id.'">'.$this->trans($label).'</label></div>';
         }
         return $html;
     }
@@ -1895,6 +1895,25 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Cancel').'</button>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</form>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '</div>';
+
+        $share_folder_modal .= '<div class="modal fade" id="removeAclModal" tabindex="-1" aria-labelledby="removeAclModalLabel" aria-describedby="removeAclDescription" aria-hidden="true">';
+        $share_folder_modal .= '<div class="modal-dialog">';
+        $share_folder_modal .= '<div class="modal-content">';
+        $share_folder_modal .= '<div class="modal-header">';
+        $share_folder_modal .= '<h5 class="modal-title" id="removeAclModalLabel">'.$this->trans('Remove access').'</h5>';
+        $share_folder_modal .= '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '<div class="modal-body" id="removeAclDescription">';
+        $share_folder_modal .= '<p>'.$this->trans('Remove access for this recipient?').'</p>';
+        $share_folder_modal .= '<strong id="removeAclRecipient"></strong>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '<div class="modal-footer">';
+        $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Cancel').'</button>';
+        $share_folder_modal .= '<button type="button" class="btn btn-danger" id="confirmRemoveAcl">'.$this->trans('Remove access').'</button>';
+        $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';

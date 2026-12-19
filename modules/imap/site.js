@@ -1543,7 +1543,7 @@ function openShareAclEditor() {
 
 // Cash does not receive Bootstrap's native namespaced modal events.
 document.addEventListener('hidden.bs.modal', function(event) {
-    if (event.target.id === 'shareAclEditorModal') {
+    if (event.target.id === 'shareAclEditorModal' || event.target.id === 'removeAclModal') {
         $('#shareFolderModal').modal('show');
     }
 });
@@ -1599,18 +1599,41 @@ var populate_permissions_table = function(permissions) {
             return hm_trans(permission.trim()); // Translate each permission
         });
         const permissionsString = translatedPermissions.join(', ');
-        const row = `
+        const row = $(`
             <tr>
                 <td>${email}</td>
                 <td>${permissionsString}</td>
                 <td>
-                    <button type="button" class="btn btn-sm btn-primary edit-permission" data-email="${email}" data-permissions="${permissionList}">Edit</button>
+                    <div class="d-flex gap-2 acl-actions">
+                        <button type="button" class="btn btn-sm btn-primary edit-permission" data-email="${email}" data-permissions="${permissionList}">Edit</button>
+                    </div>
                 </td>
             </tr>
-        `;
+        `);
+        const removeButton = document.createElement('button');
+        removeButton.type = 'button';
+        removeButton.className = 'btn btn-sm btn-outline-danger remove-permission';
+        removeButton.dataset.email = email;
+        removeButton.textContent = hm_trans('Remove access');
+        row.find('.acl-actions').append(removeButton);
         $('#shareFolderModal table tbody').append(row);
     }
 }
+
+$(document).on('click', '.remove-permission', function() {
+    const identifier = this.dataset.email;
+    $('#removeAclRecipient').text(identifier);
+    $('#confirmRemoveAcl').prop('disabled', false)[0].dataset.identifier = identifier;
+
+    $('#shareFolderModal').modal('hide');
+    $('#removeAclModal').modal('show');
+});
+
+$(document).on('click', '#confirmRemoveAcl', function() {
+    this.disabled = true;
+    $('#removeAclModal').modal('hide');
+    saveAclPermissions($('#server_id').val(), $('#folder').val(), this.dataset.identifier, '', 'remove', false);
+});
 
 $(document).on('click', '.edit-permission', function(e) {
     e.preventDefault();
@@ -1645,12 +1668,7 @@ $(document).on('click', '.edit-permission', function(e) {
     openShareAclEditor();
 });
 
-function saveAclPermissions(serverId, folder, identifier, selectedRights, closeEditor) {
-    let permissionRights = '';
-    selectedRights.each(function() {
-        permissionRights += $(this).val();
-    });
-    const action = permissionRights === '' ? 'remove' : 'add';
+function saveAclPermissions(serverId, folder, identifier, permissionRights, action, closeEditor) {
     Hm_Ajax.request(
         [
           { name: 'hm_ajax_hook', value: 'ajax_share_folders' },
@@ -1661,9 +1679,12 @@ function saveAclPermissions(serverId, folder, identifier, selectedRights, closeE
           { name: 'permissions', value: permissionRights },
         ],
         function (res) {
-            if(res.ajax_imap_folders_permissions) {
-                const permissions = res.ajax_imap_folders_permissions;
-                populate_permissions_table(permissions);
+            if (action === 'remove' && !res.ajax_imap_acl_update_success) {
+                Hm_Notices.show('Could not update folder permissions', 'danger');
+                return;
+            }
+            if (res.ajax_imap_folders_permissions) {
+                populate_permissions_table(res.ajax_imap_folders_permissions);
                 if (closeEditor) {
                     $('#shareAclEditorModal').modal('hide');
                 }
@@ -1672,8 +1693,22 @@ function saveAclPermissions(serverId, folder, identifier, selectedRights, closeE
     );
 }
 
+function selectedAclRights(form) {
+    let permissionRights = '';
+    $(form).find('.acl-right-option:checked').each(function() {
+        permissionRights += $(this).val();
+    });
+    return permissionRights;
+}
+
 $(document).on('submit', '#shareForm', function(e) {
     e.preventDefault();
+    const permissionRights = selectedAclRights(this);
+    if (!permissionRights) {
+        Hm_Notices.show('Select at least one access right', 'warning');
+        return;
+    }
+
     let identifier = '';
     if ($('#identifierUser').is(':checked')) {
         identifier = $('#email').val();
@@ -1687,18 +1722,26 @@ $(document).on('submit', '#shareForm', function(e) {
         $('#server_id').val(),
         $('#folder').val(),
         identifier,
-        $('#shareForm .acl-right-option:checked'),
+        permissionRights,
+        'add',
         false
     );
 });
 
 $(document).on('submit', '#editAclForm', function(e) {
     e.preventDefault();
+    const permissionRights = selectedAclRights(this);
+    if (!permissionRights) {
+        Hm_Notices.show('Select at least one access right. To revoke access, use Remove access.', 'warning');
+        return;
+    }
+
     saveAclPermissions(
         $('#editServerId').val(),
         $('#editFolder').val(),
         $('#editIdentifier').val(),
-        $('#editAclForm .acl-right-option:checked'),
+        permissionRights,
+        'add',
         true
     );
 });

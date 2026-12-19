@@ -916,6 +916,7 @@ class Hm_Output_filter_expanded_folder_data extends Hm_Output_Module {
 class Hm_Output_get_list_imap_folders_permissions extends Hm_Output_Module {
     public function output() {
         $this->out('ajax_imap_folders_permissions', $this->get('imap_folders_permissions', array()));
+        $this->out('ajax_imap_acl_update_success', $this->get('imap_acl_update_success', false));
     }
 }
 
