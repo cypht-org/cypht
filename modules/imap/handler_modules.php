@@ -1900,24 +1900,38 @@ class Hm_Handler_set_acl_to_imap_folders extends Hm_Handler_Module {
      * Output IMAP server permissions array for shared folders
      */
     public function process() {
-        list($success, $form) = $this->process_form(array('imap_server_id','imap_folder','identifier','permissions','action'));
+        if (!array_key_exists('action', $this->request->post)) {
+            return;
+        }
 
-        if ($success && !empty($form['imap_server_id']) && !empty($form['identifier'])  && !empty($form['permissions']) && !empty($form['action'])) {
+        list($success, $form) = $this->process_form(['imap_server_id', 'imap_folder', 'identifier', 'action']);
+        if (!$success || empty($form['imap_server_id']) || empty($form['imap_folder']) ||
+            empty($form['identifier']) || !in_array($form['action'], ['add', 'update', 'remove'], true)) {
+            Hm_Msgs::add('Invalid folder permissions request', 'danger');
+            return;
+        }
 
-            Hm_IMAP_List::init($this->user_config, $this->session);
-            $server = Hm_IMAP_List::dump($form['imap_server_id'], true);
-            $cache = Hm_IMAP_List::get_cache($this->cache, $form['imap_server_id']);
-
-            $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass'])->get_connection();
-            if($form['action'] === 'add') {
-                $response = $imap->set_acl($form['imap_folder'], $form['identifier'], $form['permissions']);
-            } else {
-                $response = $imap->delete_acl($form['imap_folder'], $form['identifier']);
+        if ($form['action'] !== 'remove') {
+            list($hasPermissions, $permissionsForm) = $this->process_form(['permissions']);
+            if (!$hasPermissions || empty($permissionsForm['permissions'])) {
+                Hm_Msgs::add('Select at least one access right', 'danger');
+                return;
             }
-            if($response) {
-                $permissions = $imap->get_acl($form['imap_folder']);
-                $this->out('imap_folders_permissions', $permissions);
-            }
+        }
+
+        Hm_IMAP_List::init($this->user_config, $this->session);
+        $server = Hm_IMAP_List::dump($form['imap_server_id'], true);
+        $cache = Hm_IMAP_List::get_cache($this->cache, $form['imap_server_id']);
+
+        $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass'])->get_connection();
+        if ($form['action'] !== 'remove') {
+            $response = $imap->set_acl($form['imap_folder'], $form['identifier'], $permissionsForm['permissions'], $form['action'] === 'update');
+        } else {
+            $response = $imap->delete_acl($form['imap_folder'], $form['identifier']);
+        }
+        if ($response) {
+            $this->out('imap_acl_update_success', true);
+            $this->out('imap_folders_permissions', $imap->get_acl($form['imap_folder']));
         }
     }
 }
