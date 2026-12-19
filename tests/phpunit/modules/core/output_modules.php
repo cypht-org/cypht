@@ -1000,6 +1000,7 @@ class Hm_Test_Core_Output_Modules extends TestCase {
         $this->assertStringContainsString('id="editAclForm"', $html);
         $this->assertStringContainsString('id="editAclRecipient"', $html);
         $this->assertStringContainsString('id="updateAclPermissions"', $html);
+        $this->assertStringContainsString('id="updateAclSpinner"', $html);
         $shareModalPosition = strpos($html, 'id="shareFolderModal"');
         $grantFormPosition = strpos($html, 'id="shareForm"');
         $editModalPosition = strpos($html, 'id="shareAclEditorModal"');
@@ -1009,6 +1010,7 @@ class Hm_Test_Core_Output_Modules extends TestCase {
         $document = new DOMDocument();
         $document->loadHTML($html);
         $xpath = new DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//*[@id="saveAclPermissions"]//*[@id="saveAclSpinner" and @role="status" and contains(concat(" ", normalize-space(@class), " "), " d-none ")]')->length);
         $grantFormModal = $xpath->query('//*[@id="shareForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
         $editFormModal = $xpath->query('//*[@id="editAclForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
         $this->assertSame('shareFolderModal', $grantFormModal->getAttribute('id'));

@@ -1906,12 +1906,12 @@ class Hm_Handler_set_acl_to_imap_folders extends Hm_Handler_Module {
 
         list($success, $form) = $this->process_form(['imap_server_id', 'imap_folder', 'identifier', 'action']);
         if (!$success || empty($form['imap_server_id']) || empty($form['imap_folder']) ||
-            empty($form['identifier']) || !in_array($form['action'], ['add', 'remove'], true)) {
+            empty($form['identifier']) || !in_array($form['action'], ['add', 'update', 'remove'], true)) {
             Hm_Msgs::add('Invalid folder permissions request', 'danger');
             return;
         }
 
-        if ($form['action'] === 'add') {
+        if ($form['action'] !== 'remove') {
             list($hasPermissions, $permissionsForm) = $this->process_form(['permissions']);
             if (!$hasPermissions || empty($permissionsForm['permissions'])) {
                 Hm_Msgs::add('Select at least one access right', 'danger');
@@ -1924,8 +1924,8 @@ class Hm_Handler_set_acl_to_imap_folders extends Hm_Handler_Module {
         $cache = Hm_IMAP_List::get_cache($this->cache, $form['imap_server_id']);
 
         $imap = Hm_IMAP_List::connect($form['imap_server_id'], $cache, $server['user'], $server['pass'])->get_connection();
-        if ($form['action'] === 'add') {
-            $response = $imap->set_acl($form['imap_folder'], $form['identifier'], $permissionsForm['permissions']);
+        if ($form['action'] !== 'remove') {
+            $response = $imap->set_acl($form['imap_folder'], $form['identifier'], $permissionsForm['permissions'], $form['action'] === 'update');
         } else {
             $response = $imap->delete_acl($form['imap_folder'], $form['identifier']);
         }

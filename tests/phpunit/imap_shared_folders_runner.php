@@ -54,6 +54,17 @@ $imap->supported_extensions = array('list-extended', 'special-use');
 $imap->sent = array();
 $imap->get_folder_list_by_level('Other Users');
 
+$aclImap = new class extends Hm_IMAP {
+    public function send_command($command, $no_prefix = false) {}
+    public function get_response($max = false, $chunked = false, $line_length = 8192, $sort = false) {
+        return ['A1 OK completed'];
+    }
+};
+Hm_Msgs::flush();
+$aclImap->set_acl('Shared', 'recipient', 'lr');
+$aclImap->set_acl('Shared', 'recipient', 'lr', true);
+$aclSuccessMessages = Hm_Msgs::get();
+
 echo json_encode(array(
     'owner' => $owner,
     'folders' => $folders,
@@ -61,4 +72,5 @@ echo json_encode(array(
     'similar_commands' => $similar_commands,
     'shared_commands' => $shared_commands,
     'without_status_commands' => $imap->sent,
+    'acl_success_messages' => $aclSuccessMessages,
 ), JSON_THROW_ON_ERROR);

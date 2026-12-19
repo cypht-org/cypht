@@ -1865,7 +1865,7 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '<div class="modal-footer">';
-        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="saveAclPermissions">'.$this->trans('Save').'</button>';
+        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="saveAclPermissions"><span class="spinner-border spinner-border-sm me-1 d-none" id="saveAclSpinner" role="status"><span class="visually-hidden">'.$this->trans('Saving...').'</span></span>'.$this->trans('Save').'</button>';
         $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Close').'</button>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</form>';
@@ -1891,7 +1891,7 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '<div class="modal-footer">';
-        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="updateAclPermissions">'.$this->trans('Update Permissions').'</button>';
+        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="updateAclPermissions"><span class="spinner-border spinner-border-sm me-1 d-none" id="updateAclSpinner" role="status"><span class="visually-hidden">'.$this->trans('Updating...').'</span></span>'.$this->trans('Update Permissions').'</button>';
         $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Cancel').'</button>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</form>';

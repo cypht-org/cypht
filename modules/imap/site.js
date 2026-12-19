@@ -1669,6 +1669,14 @@ $(document).on('click', '.edit-permission', function(e) {
 });
 
 function saveAclPermissions(serverId, folder, identifier, permissionRights, action, closeEditor) {
+    if (action === 'add') {
+        $('#saveAclPermissions').prop('disabled', true);
+        $('#saveAclSpinner').removeClass('d-none');
+    } else if (closeEditor) {
+        $('#updateAclPermissions').prop('disabled', true);
+        $('#updateAclSpinner').removeClass('d-none');
+    }
+
     Hm_Ajax.request(
         [
           { name: 'hm_ajax_hook', value: 'ajax_share_folders' },
@@ -1679,17 +1687,41 @@ function saveAclPermissions(serverId, folder, identifier, permissionRights, acti
           { name: 'permissions', value: permissionRights },
         ],
         function (res) {
-            if (action === 'remove' && !res.ajax_imap_acl_update_success) {
-                Hm_Notices.show('Could not update folder permissions', 'danger');
+            if (action === 'add') {
+                $('#saveAclPermissions').prop('disabled', false);
+                $('#saveAclSpinner').addClass('d-none');
+            } else if (closeEditor) {
+                $('#updateAclPermissions').prop('disabled', false);
+                $('#updateAclSpinner').addClass('d-none');
+            }
+            if (!res) {
                 return;
             }
-            if (res.ajax_imap_folders_permissions) {
+            if ((action === 'remove' || action === 'update') && !res.ajax_imap_acl_update_success) {
+                if (action === 'remove' || !Object.values(res.router_user_msgs || {}).some(msg => msg.type === 'danger')) {
+                    Hm_Notices.show('Could not update folder permissions', 'danger');
+                }
+                return;
+            }
+
+            // Reset the share form if a new ACL entry was successfully added
+            if (action === 'add' && res.ajax_imap_acl_update_success &&
+                $('#server_id').val() === serverId && $('#folder').val() === folder) {
+                const folderUid = $('#folder_uid').val();
+                $('#shareForm')[0].reset();
+                $('#server_id').val(serverId);
+                $('#folder_uid').val(folderUid);
+                $('#folder').val(folder);
+                $('#email').prop('disabled', false).prop('required', true);
+            }
+            if (res.ajax_imap_acl_update_success && res.ajax_imap_folders_permissions) {
                 populate_permissions_table(res.ajax_imap_folders_permissions);
                 if (closeEditor) {
                     $('#shareAclEditorModal').modal('hide');
                 }
             }
-        }
+        },
+        undefined, undefined, undefined, true
     );
 }
 
@@ -1703,6 +1735,10 @@ function selectedAclRights(form) {
 
 $(document).on('submit', '#shareForm', function(e) {
     e.preventDefault();
+    if ($('#saveAclPermissions').prop('disabled')) {
+        return;
+    }
+
     const permissionRights = selectedAclRights(this);
     if (!permissionRights) {
         Hm_Notices.show('Select at least one access right', 'warning');
@@ -1741,7 +1777,7 @@ $(document).on('submit', '#editAclForm', function(e) {
         $('#editFolder').val(),
         $('#editIdentifier').val(),
         permissionRights,
-        'add',
+        'update',
         true
     );
 });

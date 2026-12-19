@@ -27,8 +27,8 @@ class Hm_Test_IMAP_Shared_Folders extends TestCase {
                 $this->calls[] = ['remove', $folder, $identifier];
                 return $this->result;
             }
-            public function set_acl($folder, $identifier, $rights) {
-                $this->calls[] = ['add', $folder, $identifier, $rights];
+            public function set_acl($folder, $identifier, $rights, $isUpdate = false) {
+                $this->calls[] = ['add', $folder, $identifier, $rights, $isUpdate];
                 return $this->result;
             }
             public function get_acl($folder) { return ['remaining' => 'Read']; }
@@ -51,19 +51,25 @@ class Hm_Test_IMAP_Shared_Folders extends TestCase {
         $parent->request->post['permissions'] = 'lr';
         $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
         $handler->process();
-        $this->assertSame(['add', 'Shared', 'recipient', 'lr'], end(Hm_Test_Acl_Imap_List::$imap->calls));
+        $this->assertSame(['add', 'Shared', 'recipient', 'lr', false], end(Hm_Test_Acl_Imap_List::$imap->calls));
+        $this->assertTrue($handler->get('imap_acl_update_success'));
+
+        $parent->request->post['action'] = 'update';
+        $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
+        $handler->process();
+        $this->assertSame(['add', 'Shared', 'recipient', 'lr', true], end(Hm_Test_Acl_Imap_List::$imap->calls));
         $this->assertTrue($handler->get('imap_acl_update_success'));
 
         $parent->request->post['permissions'] = '';
         $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
         $handler->process();
-        $this->assertCount(2, Hm_Test_Acl_Imap_List::$imap->calls);
+        $this->assertCount(3, Hm_Test_Acl_Imap_List::$imap->calls);
         $this->assertNull($handler->get('imap_acl_update_success'));
 
         $parent->request->post['action'] = 'unknown';
         $handler = new Hm_Handler_set_acl_to_imap_folders($parent, 'test');
         $handler->process();
-        $this->assertCount(2, Hm_Test_Acl_Imap_List::$imap->calls);
+        $this->assertCount(3, Hm_Test_Acl_Imap_List::$imap->calls);
 
         $parent->request->post['action'] = 'remove';
         Hm_Test_Acl_Imap_List::$imap->result = false;
@@ -73,7 +79,7 @@ class Hm_Test_IMAP_Shared_Folders extends TestCase {
         $this->assertNull($handler->get('imap_folders_permissions'));
     }
 
-    public function test_shared_namespace_expansion() {
+    public function test_shared_namespace_expansion_and_acl_success_messages() {
         $process = proc_open(
             array(PHP_BINARY, '-d', 'display_errors=0', APP_PATH.'tests/phpunit/imap_shared_folders_runner.php'),
             array(1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
@@ -95,5 +101,6 @@ class Hm_Test_IMAP_Shared_Folders extends TestCase {
         $this->assertStringContainsString('STATUS (', $result['similar_commands'][0]);
         $this->assertStringContainsString('RETURN (CHILDREN)', $result['shared_commands'][0]);
         $this->assertStringNotContainsString('RETURN (', $result['without_status_commands'][0]);
+        $this->assertSame(['Permissions added successfully', 'Permissions updated successfully'], $result['acl_success_messages']);
     }
 }
