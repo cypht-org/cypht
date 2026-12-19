@@ -326,6 +326,42 @@ class Hm_Test_Core_Functions extends TestCase {
     /**
      * @preserveGlobalState disabled
      * @runInSeparateProcess
+     * @dataProvider newline_inside_address_cases
+     */
+    public function test_is_email_address_rejects_newline_inside_address($address) {
+        $this->assertFalse(is_email_address($address));
+    }
+
+    public static function newline_inside_address_cases() {
+        // '$' without the D modifier also matches before a final "\n"
+        return array(
+            'local part' => array("user\n@example.com"),
+            'local part ending in a dot' => array("user.\n@example.com"),
+            'domain label' => array("user@example\n.com"),
+            'ipv4 literal' => array("user@[192.168.1.1\n]"),
+            'ipv6 literal' => array("user@[IPv6:2001:db8::1\n]"),
+            // CR and LF are not allowed in a quoted local part either (RFC 5322 qtext)
+            'quoted local part' => array("\"a\r\nb\"@example.com"),
+        );
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_is_email_address_still_accepts_valid_and_trimmed_addresses() {
+        $this->assertTrue(is_email_address('user@example.com'));
+        $this->assertTrue(is_email_address("user@example.com\n"));
+        $this->assertTrue(is_email_address("<user@example.com>"));
+        $this->assertTrue(is_email_address('"quoted string"@example.com'));
+        $this->assertTrue(is_email_address('user@[192.168.1.1]'));
+        $this->assertTrue(is_email_address('user@[IPv6:2001:db8::1]'));
+        $this->assertTrue(is_email_address('user', true));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
      */
     public function test_check_file_upload_returns_false_when_key_missing() {
         $request = new stdClass();

@@ -702,7 +702,7 @@ class Hm_SMTP {
     }
 
     function clean($val) {
-        if (!preg_match("/^[^\r\n]+$/", $val)) {
+        if (!preg_match("/^[^\r\n]+$/D", $val)) {
             print_r("INVALID SMTP INPUT DETECTED: <b>$val</b>");
             exit;
         }
