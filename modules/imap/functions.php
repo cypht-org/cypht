@@ -1853,6 +1853,23 @@ if (!hm_exists('conversation_avatar_hue')) {
     }
 }
 
+if (!hm_exists('conversation_addresses')) {
+    /**
+     * @param string|array $addresses address field of a message list row, a list with Exchange
+     * @return string
+     */
+    function conversation_addresses($addresses) {
+        if (!is_array($addresses)) {
+            return (string) $addresses;
+        }
+        $list = array();
+        array_walk_recursive($addresses, function ($address) use (&$list) {
+            $list[] = $address;
+        });
+        return implode(', ', $list);
+    }
+}
+
 if (!hm_exists('conversation_row_data')) {
     /**
      * Data attributes used to group the rows of a message list by conversation
@@ -1861,8 +1878,7 @@ if (!hm_exists('conversation_row_data')) {
      * @return array
      */
     function conversation_row_data($msg, $sent = false) {
-        $contact = $sent ? ($msg['to'] ?? '') : ($msg['from'] ?? '');
-        $contact = process_address_fld(is_array($contact) ? implode(', ', $contact) : $contact);
+        $contact = process_address_fld(conversation_addresses($sent ? ($msg['to'] ?? '') : ($msg['from'] ?? '')));
         $contact = reset($contact) ?: array('label' => '', 'email' => '');
         $ids = conversation_message_ids(array(
             'references' => $msg['references'] ?? '',

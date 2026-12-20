@@ -431,7 +431,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
     }
 
     private function sender($msg) {
-        $sender = process_address_fld($msg['from'] ?? '')[0] ?? array('label' => '', 'email' => '');
+        $sender = process_address_fld(conversation_addresses($msg['from'] ?? ''))[0] ?? array('label' => '', 'email' => '');
         return array(
             'name' => trim($sender['label']) ?: trim($sender['email']) ?: $this->trans('[No From]'),
             'email' => trim($sender['email']),
@@ -528,7 +528,7 @@ class Hm_Output_filter_message_conversation extends Hm_Output_Module {
 
     private function item($msg, $position, $total, $state) {
         $sender = $this->sender($msg);
-        $to = format_imap_from_fld($msg['to'] ?? '');
+        $to = format_imap_from_fld(conversation_addresses($msg['to'] ?? ''));
         $preview = conversation_preview($msg['preview_msg'] ?? '') ?: trim($msg['subject'] ?? '');
         list($date, $full_date) = $this->date($msg['date'] ?: $msg['internal_date']);
         $flags = $msg['flags'] ?? '';

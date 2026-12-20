@@ -124,6 +124,18 @@ class Hm_Test_IMAP_Conversation_View extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_exchange_address_lists() {
+        $msg = $this->message(1, 'INBOX', '\Seen', array('from' => array('Bob <bob@x.com>'), 'to' => array('Alice <alice@x.com>', array('Carol <carol@x.com>'))));
+        $to = $this->render(array($msg, $this->message(2)), 2)->query('//dt[.="To"]/following-sibling::dd[1]')->item(0)->textContent;
+        $this->assertStringContainsString('Alice', $to);
+        $this->assertStringContainsString('Carol', $to);
+        $this->assertSame('alice@x.com, carol@x.com', conversation_addresses(array('alice@x.com', array('carol@x.com'))));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_single_message_shows_that_its_conversation_is_loading() {
         $query = '//*[contains(@class, "conversation_tools")]/*[contains(@class, "conversation_loading")]';
         $this->assertEquals(1, $this->render(array($this->message(1)), 1, array('conversations_pending' => true))->query($query)->length);
