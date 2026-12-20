@@ -348,8 +348,8 @@ class Hm_JMAP {
                         'property' => $this->sorts[$sort],
                         'isAscending' => $rev ? false : true
                     )),
-                    'position' => $offset,
-                    'limit' => $limit,
+                    'position' => (int) $offset,
+                    'limit' => (int) $limit,
                     'calculateTotal' => true
                 ),
                 'gmp'
