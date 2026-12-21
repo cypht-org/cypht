@@ -238,4 +238,17 @@ class Hm_Test_Smtp_Sender_Address extends TestCase {
         $this->assertSame('supplier@example.org', $page->evaluate('string(//*[local-name()="From"]//*[local-name()="EmailAddress"])'));
         $this->assertStringContainsString('From: Purchases <supplier@example.org>', base64_decode($page->evaluate('string(//*[local-name()="MimeContent"])')));
     }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_exchange_server_does_not_need_a_port() {
+        require_once APP_PATH.'modules/core/hm-server-target.php';
+        Hm_SMTP_List::init(new Hm_Mock_Config(), new Hm_Mock_Session());
+        connect_to_smtp_server('93.184.215.14', 'Exchange', null, 'user', 'pass', null, 'ews', 'missing');
+        $this->assertNotContains('Could not add server', array_column(Hm_Msgs::getRaw(), 'text'));
+        connect_to_smtp_server('93.184.215.14', 'SMTP', null, 'user', 'pass', true, 'smtp', 'missing');
+        $this->assertContains('Could not add server', array_column(Hm_Msgs::getRaw(), 'text'));
+    }
 }
