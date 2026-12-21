@@ -14,3 +14,109 @@
   color: var(--bs-link-color); border-color: var(--bs-link-color);
   background: var(--bs-body-bg);
 }
+.calendar_invite {
+  margin: 0 0 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .75rem;
+  background: var(--bs-tertiary-bg);
+}
+.calendar_invite summary {
+  display: flex;
+  align-items: center;
+  gap: .875rem;
+  padding: .875rem 1rem;
+  border-radius: inherit;
+  cursor: pointer;
+  list-style: none;
+}
+.calendar_invite summary::-webkit-details-marker {
+  display: none;
+}
+.calendar_invite summary:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: -2px;
+}
+.calendar_invite summary > .bi {
+  flex: none;
+  color: var(--bs-secondary-color);
+  transition: transform .15s;
+}
+.calendar_invite[open] summary > .bi {
+  transform: rotate(180deg);
+}
+.calendar_invite_day {
+  flex: none;
+  width: 40px;
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+  border-radius: .5rem;
+  background: var(--bs-body-bg);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+  color: var(--bs-emphasis-color);
+}
+.calendar_invite_day span {
+  display: block;
+  background: var(--bs-secondary-bg);
+  font-size: .625rem;
+  line-height: 1.6;
+  text-transform: uppercase;
+}
+.calendar_invite_heading {
+  flex: 1;
+  min-width: 0;
+}
+.calendar_invite_when {
+  display: block;
+  font-size: .8125rem;
+  color: var(--bs-secondary-color);
+}
+.calendar_invite_title {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--bs-emphasis-color);
+  overflow-wrap: anywhere;
+}
+.calendar_invite.is_cancelled .calendar_invite_title {
+  text-decoration: line-through;
+}
+.calendar_invite_status {
+  margin-left: .375rem;
+  font-weight: 600;
+  color: var(--bs-danger);
+}
+.calendar_invite_body {
+  display: grid;
+  gap: .5rem;
+  padding: 0 1rem 1rem calc(1rem + 40px + .875rem);
+  font-size: .875rem;
+}
+.calendar_invite_row {
+  display: flex;
+  gap: .625rem;
+  overflow-wrap: anywhere;
+}
+.calendar_invite_row > div {
+  min-width: 0;
+}
+.calendar_invite_row .bi,
+.calendar_invite_note {
+  color: var(--bs-secondary-color);
+}
+.calendar_invite_actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem;
+}
+.calendar_invite_actions:empty {
+  display: none;
+}
+@media (max-width: 575.98px) {
+  .calendar_invite_body {
+    padding-left: 1rem;
+  }
+}

@@ -9,21 +9,32 @@
 if (!defined('DEBUG_MODE')) { die(); }
 
 require_once APP_PATH.'modules/calendar/hm-calendar.php';
+require_once APP_PATH.'modules/calendar/hm-calendar-invite.php';
 
 /**
+ * Read the calendar invitation of a message and compare it with the calendar
  * @subpackage calendar/handler
  */
 class Hm_Handler_vcalendar_check extends Hm_Handler_Module {
     public function process() {
-        $struct = $this->get('msg_struct', array());
-        if (count($struct) > 0 && class_exists('Hm_IMAP')) {
-            $imap = new Hm_IMAP();
-            $imap->struct_object = new Hm_IMAP_Struct(array(), $imap);
-            $cal_struct = $imap->search_bodystructure($struct, array('subtype' => 'calendar'));
-            if (is_array($cal_struct) && count($cal_struct) > 0) {
-                $this->out('imap_calendar_struct', $cal_struct);
-            }
+        list($success, $form) = $this->process_form(array('imap_server_id', 'imap_msg_uid', 'folder'));
+        if (!$success || $this->get('imap_prefetch') || !class_exists('Hm_IMAP_List')) {
+            return;
         }
+        $part = Hm_Calendar_Invite::find_part($this->get('msg_struct', array()) ?: array());
+        if ($part === null) {
+            return;
+        }
+        $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
+        if (!$mailbox || !$mailbox->authed()) {
+            return;
+        }
+        $event = (new Hm_Calendar_Invite())->parse($mailbox->get_message_content(hex2bin($form['folder']), $form['imap_msg_uid'], $part));
+        if (!$event) {
+            return;
+        }
+        $this->out('calendar_invite', $event);
+        $this->out('calendar_invite_calendar', Hm_Calendar_Invite::compare($event, $this->user_config->get('calendar_events', array())));
     }
 }
 
@@ -75,6 +86,7 @@ class Hm_Handler_process_add_event extends Hm_Handler_Module {
                         Hm_Msgs::add('Event Created');
                         $this->session->record_unsaved('Calendar updated');
                         $this->user_config->set('calendar_events', $cal_events->dump());
+                        $this->out('calendar_event_created', true);
                     }
                 }
             }
@@ -114,14 +126,88 @@ class Hm_Handler_get_calendar_date extends Hm_Handler_Module {
 }
 
 /**
+ * Show the calendar invitation of a message above its content
  * @subpackage calendar/output
  */
-class Hm_Output_vcalendar_add_output extends Hm_Output_Module {
+class Hm_Output_calendar_invite_card extends Hm_Output_Module {
     protected function output() {
-        if ($this->get('imap_calendar_struct')) {
-            $link = '<a class="add_vcal float-end mt-2 pe-4" href="">Add to calendar</a>';
-            $this->concat('msg_headers', $link);
+        $event = $this->get('calendar_invite', array());
+        if ($event) {
+            $this->concat('msg_headers', $this->card($event, $this->get('calendar_invite_calendar', array())));
         }
+    }
+
+    private function card($event, $calendar) {
+        $title = $event['title'] ?: $this->trans('[No Subject]');
+        $row = function ($icon, $content, $tip = '') {
+            return '<div class="calendar_invite_row"'.($tip ? ' title="'.$this->html_safe($tip).'"' : '').'><i class="bi bi-'.$icon.'" aria-hidden="true"></i><div>'.$content.'</div></div>';
+        };
+        $rows = '';
+        if ($event['location']) {
+            $location = $this->html_safe($event['location']);
+            $rows .= $row('geo-alt', preg_match('#^https?://\S+$#i', $event['location']) ? '<a href="'.$location.'" target="_blank" rel="noopener noreferrer">'.$location.'</a>' : $location);
+        }
+        if ($event['repeat']) {
+            $repeats = array('day' => 'Daily', 'week' => 'Weekly', 'month' => 'Monthly', 'year' => 'Yearly');
+            $rows .= $row('arrow-repeat', $this->trans($repeats[$event['repeat']]));
+        }
+        $organizer = $event['organizer'];
+        $guests = array();
+        foreach ($event['attendees'] as $guest) {
+            if (mb_strtolower($guest['email']) !== mb_strtolower($organizer['email'] ?? '')) {
+                $guests[] = $guest['name'];
+            }
+        }
+        if ($organizer || $guests) {
+            $shown = count($guests) > 4 ? array_slice($guests, 0, 3) : $guests;
+            $names = $this->html_safe(implode(', ', $shown));
+            if (count($guests) > count($shown)) {
+                $names = sprintf($this->trans('%s and %d others'), $names, count($guests) - count($shown));
+            }
+            $rows .= $row('people', ($organizer ? '<div>'.$this->html_safe($organizer['name']).' <span class="calendar_invite_note">– '.$this->trans('Organizer').'</span></div>' : '').
+                ($names ? '<div class="calendar_invite_note">'.$names.'</div>' : ''), implode(', ', $guests));
+        }
+        $button = '';
+        if ($calendar && !$event['cancelled']) {
+            $same_day = array_map(function ($other) {
+                return date('H:i', $other['ts']).' '.$other['title'];
+            }, $calendar['same_day']);
+            $rows .= $row('calendar3', $this->html_safe(implode(', ', $same_day)) ?: $this->trans('No events on this date'));
+            $button = '<button type="button" class="btn btn-sm btn-primary calendar_invite_add"'.
+                ($calendar['added'] ? ' disabled' : '').
+                ' data-title="'.$this->html_safe($title).'"'.
+                ' data-date="'.date('Y-m-d', $event['start']).'"'.
+                ' data-time="'.date('H:i', $event['start']).'"'.
+                ' data-repeat="'.($event['repeat_forever'] ? $event['repeat'] : 'none').'"'.
+                ' data-detail="'.$this->html_safe(trim($event['location']."\n".mb_substr($event['description'], 0, 1000))).'"'.
+                ' data-added="'.$this->trans('In your calendar').'">'.
+                $this->trans($calendar['added'] ? 'In your calendar' : 'Add to calendar').'</button>';
+        }
+        return '<details class="calendar_invite'.($event['cancelled'] ? ' is_cancelled' : '').'" open>'.
+            '<summary><span class="calendar_invite_day" aria-hidden="true"><span>'.$this->trans(date('M', $event['start'])).'</span>'.date('j', $event['start']).'</span>'.
+            '<span class="calendar_invite_heading"><span class="calendar_invite_when">'.$this->html_safe($this->dates($event)).
+            ($event['cancelled'] ? ' <span class="calendar_invite_status">'.$this->trans('Cancelled').'</span>' : '').'</span>'.
+            '<span class="calendar_invite_title">'.$this->html_safe($title).'</span></span>'.
+            '<i class="bi bi-chevron-down" aria-hidden="true"></i></summary>'.
+            '<div class="calendar_invite_body">'.$rows.'<div class="calendar_invite_actions">'.$button.'</div></div></details>';
+    }
+
+    private function dates($event) {
+        $day = function ($timestamp) {
+            return $this->trans(date('D', $timestamp)).' '.date('j', $timestamp).' '.$this->trans(date('M', $timestamp)).
+                (date('Y', $timestamp) === date('Y') ? '' : ' '.date('Y', $timestamp));
+        };
+        $start = $day($event['start']);
+        $end = $day($event['all_day'] ? strtotime('-1 day', $event['end']) : $event['end']);
+        if ($event['all_day']) {
+            return $start === $end ? $start.' • '.$this->trans('All day') : $start.' – '.$end;
+        }
+        $from = date('H:i', $event['start']);
+        $to = date('H:i', $event['end']);
+        if ($start !== $end) {
+            return $start.' • '.$from.' – '.$end.' • '.$to;
+        }
+        return $start.' • '.$from.($event['end'] > $event['start'] ? ' – '.$to : '');
     }
 }
 

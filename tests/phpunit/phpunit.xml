@@ -208,6 +208,9 @@
     <testsuite name="modules_smtp">
       <file>./modules/smtp/attachment_chunks.php</file>
     </testsuite>
+    <testsuite name="modules_calendar">
+      <file>./modules/calendar/invite.php</file>
+    </testsuite>
     <testsuite name="mta_sts">
       <file>./mta_sts.php</file>
     </testsuite>
