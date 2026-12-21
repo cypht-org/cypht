@@ -239,7 +239,7 @@ function validate_domain_full($val) {
         $literal = substr($val, 1, -1);
 
         // IPv4: [192.168.1.1]
-        if (preg_match('/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/', $literal)) {
+        if (preg_match('/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/D', $literal)) {
             // Validate IPv4 ranges (0-255)
             $parts = explode('.', $literal);
             foreach ($parts as $part) {
@@ -255,7 +255,7 @@ function validate_domain_full($val) {
             $ipv6 = substr($literal, 5);
 
             // Basic IPv6 validation
-            if (!$ipv6 || !preg_match('/^[a-fA-F0-9:]+$/', $ipv6)) {
+            if (!$ipv6 || !preg_match('/^[a-fA-F0-9:]+$/D', $ipv6)) {
                 return false;
             }
 
@@ -289,7 +289,7 @@ function validate_domain_full($val) {
             // Validate each part (1-4 hex digits)
             foreach ($parts as $part) {
                 if ($part === '') continue;
-                if (strlen($part) > 4 || !preg_match('/^[a-fA-F0-9]+$/', $part)) {
+                if (strlen($part) > 4 || !preg_match('/^[a-fA-F0-9]+$/D', $part)) {
                     return false;
                 }
             }
@@ -318,7 +318,7 @@ function validate_domain_full($val) {
         }
 
         // Allow alphanumeric, hyphen, and Unicode for IDN
-        if (!preg_match('/^[a-zA-Z0-9\-\x{0080}-\x{FFFF}]+$/u', $label)) {
+        if (!preg_match('/^[a-zA-Z0-9\-\x{0080}-\x{FFFF}]+$/uD', $label)) {
             return false;
         }
     }
@@ -343,6 +343,11 @@ function validate_local_full($val) {
         // Quoted string - almost anything goes inside quotes
         $quoted = substr($val, 1, -1);
 
+        // CR, LF and NUL are not allowed in a quoted string (RFC 5322 qtext)
+        if (strpbrk($quoted, "\r\n\0") !== false) {
+            return false;
+        }
+
         // Check for unescaped quotes (quotes must be escaped with backslash)
         // This is a simplified check - proper implementation would need to handle escaped backslashes
         $temp = str_replace('\\\\', '', $quoted); // Remove escaped backslashes
@@ -362,7 +367,8 @@ function validate_local_full($val) {
 
     // Allow only permitted characters for unquoted local part
     // A-Z a-z 0-9 . ! # $ % & ' * + - / = ? ^ _ ` { | } ~
-    if (!preg_match('/^[a-zA-Z0-9.!#$%&\'*+\/=?^_`{|}~-]+$/', $val)) {
+    // D: '$' must not match before a trailing newline
+    if (!preg_match('/^[a-zA-Z0-9.!#$%&\'*+\/=?^_`{|}~-]+$/D', $val)) {
         return false;
     }
 
