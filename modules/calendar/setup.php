@@ -12,14 +12,23 @@ add_handler('calendar', 'get_calendar_date', true, 'calendar', 'load_user_data',
 add_handler('calendar', 'process_add_event', true, 'calendar', 'get_calendar_date', 'after');
 add_handler('calendar', 'process_delete_event', true, 'calendar', 'get_calendar_date', 'after');
 add_handler('ajax_imap_message_content', 'vcalendar_check',  true, 'calendar', 'imap_message_content', 'after');
-/*add_output('ajax_imap_message_content', 'vcalendar_add_output', true, 'calendar', 'filter_message_headers', 'after');*/
+add_output('ajax_imap_message_content', 'calendar_invite_card', true, 'calendar', 'filter_message_headers', 'after');
 add_output('calendar', 'calendar_content', true, 'calendar', 'version_upgrade_checker', 'after');
 add_output('calendar', 'add_cal_event_form', true, 'calendar', 'version_upgrade_checker', 'after');
 add_output('ajax_hm_folders', 'calendar_page_link', true, 'calendar', 'main_menu_content', 'before');
 
+setup_base_ajax_page('ajax_calendar_add_event', 'core');
+add_handler('ajax_calendar_add_event', 'get_calendar_date', true, 'calendar', 'load_user_data', 'after');
+add_handler('ajax_calendar_add_event', 'process_add_event', true, 'calendar', 'get_calendar_date', 'after');
+add_handler('ajax_calendar_add_event', 'save_user_data', true, 'core', 'process_add_event', 'after');
+
 return array(
     'allowed_pages' => array(
         'calendar',
+        'ajax_calendar_add_event',
+    ),
+    'allowed_output' => array(
+        'calendar_event_created' => array(FILTER_VALIDATE_BOOLEAN, false),
     ),
     'allowed_post' => array(
         'event_title' => FILTER_UNSAFE_RAW,
