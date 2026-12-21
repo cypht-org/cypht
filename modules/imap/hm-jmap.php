@@ -52,6 +52,7 @@ class Hm_JMAP {
     private $append_mailbox = false;
     private $append_seen = false;
     private $append_result = false;
+    private $struct_object;
     private $sorts = array(
         'ARRIVAL' => 'receivedAt',
         'FROM' => 'from',
@@ -122,8 +123,8 @@ class Hm_JMAP {
         ));
         $res = $this->send_and_parse($methods, array(0, 1, 'list', 0), array());
         $this->folder_state = array(
-            'messages' => $res['totalEmails'],
-            'unseen' => $res['unreadEmails'],
+            'messages' => $res['totalEmails'] ?? 0,
+            'unseen' => $res['unreadEmails'] ?? 0,
             'uidvalidity' => false,
             'uidnext' => false,
             'recent' => false,
@@ -527,6 +528,10 @@ class Hm_JMAP {
         else {
             $auth_url = $this->prep_url($url);
             $res = $this->send_command($auth_url, array(), 'GET');
+            for ($hops = 0; !isset($res['apiUrl']) && $hops < 3 && ($next = $this->session_redirect($auth_url)); $hops++) {
+                $auth_url = $next;
+                $res = $this->send_command($auth_url, array(), 'GET');
+            }
         }
         if (is_array($res) &&
             array_key_exists('apiUrl', $res) &&
@@ -568,9 +573,12 @@ class Hm_JMAP {
     /**
      * Fake selected a mailbox by getting it's current state
      * @param string $mailbox mailbox to select
-     * @return true
+     * @return boolean
      */
     public function select_mailbox($mailbox) {
+        if ($this->folder_name_to_id($mailbox) === false) {
+            return false;
+        }
         $this->get_mailbox_status($mailbox);
         $this->setup_selected_mailbox($mailbox, 0);
         return true;
@@ -681,7 +689,11 @@ class Hm_JMAP {
         if (!$this->read_only) {
             $this->message_action('READ', array($uid));
         }
-        return $this->send_and_parse($methods, array(0, 1, 'list', 0, 'bodyValues', $message_part, 'value'));
+        $values = $this->send_and_parse($methods, array(0, 1, 'list', 0, 'bodyValues'), array());
+        if (!array_key_exists($message_part, $values) && $message_part == 1) {
+            $message_part = 0;
+        }
+        return $values[$message_part]['value'] ?? false;
     }
 
     /**
@@ -756,9 +768,10 @@ class Hm_JMAP {
      * @param string $uid message uid
      * @param string $mailbox the target mailbox
      * @param string $keyword  ignored)
-     * @return boolean
+     * @return array
      */
     public function message_action($action, $uids, $mailbox=false, $keyword=false) {
+        $uids = (array) $uids;
         $methods = array();
         $key =false;
         if (array_key_exists($action, $this->mod_map)) {
@@ -774,10 +787,15 @@ class Hm_JMAP {
             $key = 'updated';
         }
         if (!$key) {
-            return false;
+            return array('status' => false, 'responses' => array());
         }
-        $changed_uids = array_keys($this->send_and_parse($methods, array(0, 1, $key), array()));
-        return count($changed_uids) == count($uids);
+        $changed = $this->send_and_parse($methods, array(0, 1, $key), array()) ?: array();
+        $status = count($changed) == count($uids);
+        $responses = array();
+        if ($status && $key == 'updated' && in_array($action, array('MOVE', 'COPY'), true)) {
+            $responses = array_map(function ($uid) { return array('oldUid' => $uid, 'newUid' => $uid); }, $uids);
+        }
+        return array('status' => $status, 'responses' => $responses);
     }
 
     /**
@@ -895,7 +913,7 @@ class Hm_JMAP {
             $top['subs'] = $this->parse_subs($data['subParts']);
         }
         if (array_key_exists('partId', $data)) {
-            return array($data['partId'] => $top);
+            return array((string) $data['partId'] === '0' ? '1' : $data['partId'] => $top);
         }
         return array($top);
     }
@@ -1133,6 +1151,32 @@ class Hm_JMAP {
             return false;
         }
         return $absolute;
+    }
+
+    /**
+     * Get where the session request was redirected, only on the same host and without leaving https
+     * @param string $from URL of the session request
+     * @return string|false
+     */
+    private function session_redirect($from) {
+        $status = (int) ($this->api->last_status ?? 0);
+        $location = $this->api->last_location ?? false;
+        if (!$location || !in_array($status, array(301, 302, 303, 307, 308), true)) {
+            return false;
+        }
+        $target = $this->jmap_session_url($location, $from);
+        if ($target === false) {
+            return false;
+        }
+        $old = parse_url($from);
+        $new = parse_url($target);
+        if (mb_strtolower($old['host'] ?? '') !== mb_strtolower($new['host'] ?? '')) {
+            return false;
+        }
+        if (mb_strtolower($old['scheme'] ?? '') === 'https' && mb_strtolower($new['scheme'] ?? '') !== 'https') {
+            return false;
+        }
+        return $target;
     }
 
     /**

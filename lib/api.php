@@ -12,6 +12,7 @@
 class Hm_API_Curl {
 
     public $last_status;
+    public $last_location;
     public $format = '';
 
     public $connect_timeout = 0;
@@ -94,6 +95,7 @@ class Hm_API_Curl {
     private function curl_result($ch) {
         $curl_result = Hm_Functions::c_exec($ch);
         $this->last_status = Hm_Functions::c_status($ch);
+        $this->last_location = Hm_Functions::c_redirect_url($ch);
         if ($this->format != 'json') {
             return $curl_result;
         }

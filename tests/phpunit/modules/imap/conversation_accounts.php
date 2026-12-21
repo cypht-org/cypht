@@ -17,6 +17,7 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         require_once APP_PATH.'modules/core/output_modules.php';
         require_once APP_PATH.'modules/imap/functions.php';
         require_once APP_PATH.'modules/imap/output_modules.php';
+        require_once APP_PATH.'modules/imap/hm-imap-bodystructure.php';
         require_once APP_PATH.'modules/imap/hm-jmap.php';
         require_once APP_PATH.'modules/imap/hm-ews.php';
         require_once APP_PATH.'modules/core/hm-mailbox.php';
@@ -196,6 +197,164 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $jmap = $this->jmap(array(), $requests);
         $this->assertSame(array('inbox' => 'INBOX', 'sent' => 'Sent', 'trash' => 'Deleted', 'drafts' => 'Drafts'), $jmap->get_special_use_mailboxes());
         $this->assertSame(array('sent' => 'Sent'), $jmap->get_special_use_mailboxes('sent'));
+    }
+
+    private function jmap_server($respond, &$requests, $values = array()) {
+        $api = new class($respond, $requests) {
+            public $format = 'json';
+            public $last_status = 200;
+            public $last_location = false;
+            private $respond;
+            private $requests;
+            public function __construct($respond, &$requests) {
+                $this->respond = $respond;
+                $this->requests = &$requests;
+            }
+            public function command($url, $headers, $post, $body, $method = false) {
+                $calls = $body ? json_decode($body, true)['methodCalls'] : array();
+                $this->requests[] = array($url, $calls);
+                list($this->last_status, $this->last_location, $res) = call_user_func($this->respond, $url, $calls) + array(200, false, array());
+                return $res;
+            }
+        };
+        return $this->inject(new Hm_JMAP(), array_merge(array('api' => $api), $values));
+    }
+
+    private function jmap_session($values = array()) {
+        return array_merge(array(
+            'api_url' => 'https://93.184.215.14/jmap/',
+            'download_url' => 'https://93.184.215.14/download/{accountId}/{blobId}/{name}?type={type}',
+            'account_id' => 'acc',
+            'state' => 'authenticated',
+        ), $values);
+    }
+
+    private function jmap_reply($calls, $mailboxes) {
+        return array(200, false, array('methodResponses' => array_map(function ($call) use ($mailboxes) {
+            $args = $call[1];
+            if ($call[0] === 'Mailbox/get') {
+                $list = $args['ids'] === null ? $mailboxes : array_values(array_filter($mailboxes, function ($box) use ($args) { return in_array($box['id'], $args['ids'], true); }));
+                return array($call[0], array('list' => $list), $call[2]);
+            }
+            if ($call[0] === 'Email/set') {
+                return array($call[0], array('updated' => isset($args['update']) ? array_fill_keys(array_keys($args['update']), null) : null, 'destroyed' => $args['destroy'] ?? null), $call[2]);
+            }
+            return array($call[0], array('list' => array()), $call[2]);
+        }, $calls)));
+    }
+
+    private function jmap_mailboxes() {
+        return array(
+            array('id' => 'm1', 'name' => 'Inbox', 'role' => 'inbox', 'parentId' => null, 'totalEmails' => 3, 'unreadEmails' => 1),
+            array('id' => 'm2', 'name' => 'Sent Items', 'role' => 'sent', 'parentId' => null, 'totalEmails' => 1, 'unreadEmails' => 0),
+        );
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_single_part_message() {
+        $requests = array();
+        $jmap = $this->jmap_server(function ($url, $calls) {
+            if (!$calls) {
+                return array(200, false, "Subject: Invoice\r\n\r\nHello");
+            }
+            $props = $calls[0][1]['properties'] ?? array();
+            if (in_array('bodyStructure', $props, true)) {
+                $email = array('bodyStructure' => $this->part('text/plain', '0'));
+            } elseif (in_array('bodyValues', $props, true)) {
+                $email = array('bodyValues' => array('0' => array('value' => 'Hello')));
+            } elseif (in_array('blobId', $props, true)) {
+                $email = array('blobId' => 'raw1');
+            } else {
+                return $this->jmap_reply($calls, $this->jmap_mailboxes());
+            }
+            return array(200, false, array('methodResponses' => array(array($calls[0][0], array('list' => array($email)), $calls[0][2]))));
+        }, $requests, $this->jmap_session());
+
+        $struct = $jmap->get_message_structure('e1');
+        $this->assertSame(array(1), array_keys($struct));
+        $this->assertSame(array(1, 'Hello'), $jmap->get_first_message_part('e1', 'text', 'plain', $struct));
+        $this->assertSame('Hello', $jmap->get_message_content('e1', '1'));
+        $this->assertSame("Subject: Invoice\r\n\r\nHello", $jmap->get_message_content('e1', 0));
+        $this->assertStringContainsString('/download/acc/raw1/message', end($requests)[0]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_message_action_status() {
+        $requests = array();
+        $jmap = $this->jmap_server(function ($url, $calls) {
+            return $this->jmap_reply($calls, $this->jmap_mailboxes());
+        }, $requests, $this->jmap_session());
+        $mailbox = $this->mailbox('jmap', $jmap);
+
+        $this->assertSame(array('status' => true, 'responses' => array()), $mailbox->message_action('INBOX', 'READ', array('e1', 'e2')));
+        $this->assertSame(array('status' => true, 'responses' => array(array('oldUid' => 'e1', 'newUid' => 'e1'))), $jmap->message_action('MOVE', 'e1', 'Sent Items'));
+        $this->assertTrue($jmap->message_action('DELETE', array('e1', 'e2'))['status']);
+        $this->assertSame(array('status' => false, 'responses' => array()), $jmap->message_action('EXPUNGE', array('e1')));
+
+        $sets = array_values(array_filter(array_column(array_column($requests, 1), 0), function ($call) { return $call[0] === 'Email/set'; }));
+        $this->assertCount(3, $sets);
+        $this->assertSame(array('mailboxIds' => array('m2' => true)), $sets[1][1]['update']['e1']);
+        $this->assertSame(array('e1', 'e2'), $sets[2][1]['destroy']);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_unknown_folder() {
+        $requests = array();
+        $jmap = $this->jmap_server(function ($url, $calls) {
+            return $this->jmap_reply($calls, $this->jmap_mailboxes());
+        }, $requests, $this->jmap_session());
+        $mailbox = $this->mailbox('jmap', $jmap);
+
+        $this->assertFalse($mailbox->select_folder('Scheduled'));
+        $this->assertTrue($mailbox->select_folder('Sent Items'));
+        $this->assertSame(1, $jmap->folder_state['messages']);
+        $this->assertSame('Sent Items', $jmap->selected_mailbox['detail']['name']);
+        $ids = array_column(array_column(array_column(array_column($requests, 1), 0), 1), 'ids');
+        $this->assertNotContains(array(false), $ids);
+
+        $status = $jmap->get_mailbox_status('Scheduled');
+        $this->assertSame(array(0, 0), array($status['messages'], $status['unseen']));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_session_redirect() {
+        $session = array(
+            'apiUrl' => 'https://93.184.215.14/jmap/',
+            'downloadUrl' => 'https://93.184.215.14/download/{accountId}/{blobId}/{name}?type={type}',
+            'uploadUrl' => 'https://93.184.215.14/upload/{accountId}/',
+            'accounts' => array('acc' => array()),
+        );
+        $connect = function ($location, $status = 307) use ($session) {
+            $requests = array();
+            $jmap = $this->jmap_server(function ($url, $calls) use ($location, $status, $session) {
+                if ($calls) {
+                    return $this->jmap_reply($calls, $this->jmap_mailboxes());
+                }
+                return mb_strpos($url, '/.well-known/jmap') !== false ? array($status, $location, array()) : array(200, false, $session);
+            }, $requests);
+            return array($jmap->connect(array('username' => 'u', 'password' => 'p', 'server' => 'https://93.184.215.14')), array_column($requests, 0));
+        };
+
+        list($ok, $urls) = $connect('https://93.184.215.14/jmap/session');
+        $this->assertTrue($ok);
+        $this->assertSame(array('https://93.184.215.14/.well-known/jmap/', 'https://93.184.215.14/jmap/session', 'https://93.184.215.14/jmap/'), $urls);
+
+        $this->assertSame(array(false, array('https://93.184.215.14/.well-known/jmap/')), $connect('https://93.184.215.15/jmap/session'));
+        $this->assertSame(array(false, array('https://93.184.215.14/.well-known/jmap/')), $connect('http://93.184.215.14/jmap/session'));
+        $this->assertSame(array(false, array('https://93.184.215.14/.well-known/jmap/')), $connect('https://93.184.215.14/jmap/session', 200));
+        $this->assertSame(array(false, array('https://93.184.215.14/.well-known/jmap/')), $connect('https://10.0.0.1/jmap/session'));
     }
 
     private function ews($responses, &$requests) {
