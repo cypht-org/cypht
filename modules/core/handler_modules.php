@@ -751,6 +751,7 @@ class Hm_Handler_default_page_data extends Hm_Handler_Module {
         $this->out('append_url_query', $this->config->get('append_url_query'));
         $this->out('custom_ajax_request_endpoint', $this->config->get('custom_ajax_request_endpoint'));
         $this->out('extra_ajax_request_data', $this->config->get('extra_ajax_request_data'));
+        $this->out('shared_sessions_allowed', $this->config->get('allow_shared_sessions', true));
         if (!crypt_state($this->config)) {
             $this->out('single_server_mode', true);
         }
@@ -781,6 +782,31 @@ class Hm_Handler_load_user_data extends Hm_Handler_Module {
                     $this->session->set('saved_pages', $pages);
                 }
             }
+            
+            if ($this->session->loaded && $success && $this->user_config->decrypt_failed) {
+                $this->session->set('skip_shared_state_load', true);
+            } elseif (!$this->session->get('skip_shared_state_load', false)) {
+                try {
+                    $password = $this->session->loaded && $success ? $form['password'] : null;
+
+                    if ($this->session->open_shared_state($this->user_config, $password)) {
+                        $this->out('shared_state_enabled', true);
+
+                        // Any change originating from the shared state should be synchronized with the UI
+                        $this->out('changed_settings', $this->session->get('changed_settings', []), false);
+                        $pages = $this->user_config->get('saved_pages', []);
+                        $this->session->set('saved_pages', $pages);
+                    }
+                } catch (Hm_Shared_State_Reauthentication_Required $exception) {
+                    $this->session->destroy($this->request);
+
+                    Hm_Msgs::add($exception->getMessage(), 'warning');
+                    $this->out('redirect_url', '?home');
+                    $this->halt();
+                    return;
+                }
+            }
+
             $this->out('disable_delete_prompt', $this->user_config->get('disable_delete_prompt_setting', DEFAULT_DISABLE_DELETE_PROMPT));
         }
         if ($this->session->loaded) {
@@ -858,7 +884,10 @@ class Hm_Handler_logout extends Hm_Handler_Module {
                 }
                 if ($user && $path && $pass) {
                     try {
-                        $this->user_config->save($user, $pass);
+                        if (!$this->session->save_shared_state($pass)) {
+                            $this->user_config->save($user, $pass);
+                        }
+                        
                         $this->session->destroy($this->request);
                         Hm_Msgs::add('Saved user data on logout, Session destroyed on logout', 'info');
                         $this->out('redirect_url', '?home');
@@ -1280,6 +1309,15 @@ class Hm_Handler_privacy_settings extends Hm_Handler_Module {
         foreach ($settings as $key => $setting) {
             process_site_setting($key, $this, 'privacy_setting_callback');
         }
+    }
+}
+
+class Hm_Handler_user_sessions_settings extends Hm_Handler_Module {
+    public function process() {
+        if (!$this->config->get('allow_shared_sessions', true)) {
+            return;
+        }
+        process_site_setting('shared_sessions', $this, 'shared_sessions_callback', true, true);
     }
 }
 
