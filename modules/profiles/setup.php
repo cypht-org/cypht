@@ -41,6 +41,7 @@ return array(
         'profile_imap' => FILTER_UNSAFE_RAW,
         'profile_default' => FILTER_VALIDATE_INT,
         'profile_address' => FILTER_UNSAFE_RAW,
+        'profile_domain_aliases' => FILTER_VALIDATE_INT,
         'profile_sig' => FILTER_UNSAFE_RAW,
         'profile_rmk' => FILTER_UNSAFE_RAW,
         'profile_delete' => FILTER_UNSAFE_RAW,
