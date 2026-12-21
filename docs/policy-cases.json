@@ -557,6 +557,30 @@
           }
         }
       ]
+    },
+    {
+      "id": "imap-folder-search-pagination",
+      "title": "Folder search pagination",
+      "description": "Search results retain the sorted mailbox order before pagination, even in large folders.",
+      "tests": [
+        "Hm_Test_Hm_IMAP::test_mailbox_search_keeps_sort_order_without_sending_all_uids"
+      ],
+      "cases": [
+        {
+          "id": "large-descending-folder",
+          "description": "A new arrival outside the sorted folder is excluded and the second match is returned.",
+          "input": {
+            "messageCount": 20000,
+            "offset": 1,
+            "limit": 1,
+            "keyword": "needle"
+          },
+          "expected": {
+            "total": 3,
+            "uid": 8
+          }
+        }
+      ]
     }
   ]
 }

@@ -2642,9 +2642,13 @@ if (!class_exists('Hm_IMAP')) {
                 }
 
             }
-            // Perform a single search call with the combined terms
-            if (!empty($terms)) {
-                $uids = $this->search($filter, $uids, $terms);
+            // Sending the full sorted UID list can exceed the server's command limit.
+            // Keep the original order and exclude arrivals since the sort.
+            if (!empty($terms) && !empty($uids)) {
+                $matches = array_fill_keys($this->search($filter, false, $terms), true);
+                $uids = array_values(array_filter($uids, static function ($uid) use ($matches) {
+                    return isset($matches[$uid]);
+                }));
             }
             $total = count($uids);
 
