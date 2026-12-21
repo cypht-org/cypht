@@ -36,6 +36,9 @@ class Hm_Tags {
     }
 
     public static function addMessage($tagId, $serverId, $folder, $messageId) {
+        if (self::get($tagId) === false) {
+            return false;
+        }
         $folders = self::getFolders($tagId, $serverId);
         if (!in_array($folder, $folders)) {
             self::registerFolder($tagId, $serverId, $folder);
