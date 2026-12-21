@@ -44,7 +44,7 @@ $.fn.fadeOut = function(timeout = 600) {
 $.fn.modal = function(action) {
     const modalElement = this[0];
     if (modalElement) {
-        const modal = new bootstrap.Modal(modalElement);
+        const modal = bootstrap.Modal.getOrCreateInstance(modalElement);
         if (action === 'show') {
             modal.show();
         } else if (action === 'hide') {

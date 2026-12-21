@@ -992,6 +992,38 @@ class Hm_Test_Core_Output_Modules extends TestCase {
         $test = new Output_Test('modals', 'core');
         $res = $test->run();
         $html = $res->output_response[0];
+        $this->assertStringContainsString('id="shareFolderModal"', $html);
+        $this->assertStringContainsString('id="shareForm"', $html);
+        $this->assertStringContainsString('id="saveAclPermissions"', $html);
+        $this->assertStringContainsString('id="shareAclEditorModal"', $html);
+        $this->assertStringContainsString('id="shareAclEditorModalLabel"', $html);
+        $this->assertStringContainsString('id="editAclForm"', $html);
+        $this->assertStringContainsString('id="editAclRecipient"', $html);
+        $this->assertStringContainsString('id="updateAclPermissions"', $html);
+        $this->assertStringContainsString('id="updateAclSpinner"', $html);
+        $shareModalPosition = strpos($html, 'id="shareFolderModal"');
+        $grantFormPosition = strpos($html, 'id="shareForm"');
+        $editModalPosition = strpos($html, 'id="shareAclEditorModal"');
+        $editFormPosition = strpos($html, 'id="editAclForm"');
+        $this->assertTrue($shareModalPosition < $grantFormPosition && $grantFormPosition < $editModalPosition);
+        $this->assertTrue($editModalPosition < $editFormPosition);
+        $document = new DOMDocument();
+        $document->loadHTML($html);
+        $xpath = new DOMXPath($document);
+        $this->assertSame(1, $xpath->query('//*[@id="saveAclPermissions"]//*[@id="saveAclSpinner" and @role="status" and contains(concat(" ", normalize-space(@class), " "), " d-none ")]')->length);
+        $grantFormModal = $xpath->query('//*[@id="shareForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
+        $editFormModal = $xpath->query('//*[@id="editAclForm"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
+        $this->assertSame('shareFolderModal', $grantFormModal->getAttribute('id'));
+        $this->assertSame('shareAclEditorModal', $editFormModal->getAttribute('id'));
+        $confirmModal = $xpath->query('//*[@id="confirmRemoveAcl"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")][1]')->item(0);
+        $this->assertSame('removeAclModal', $confirmModal->getAttribute('id'));
+        $this->assertSame(0, $xpath->query('//*[@id="removeAclModal"]/ancestor::*[contains(concat(" ", normalize-space(@class), " "), " modal ")]')->length);
+        foreach (['accessRead', 'editAccessRead'] as $id) {
+            $input = $xpath->query('//*[@id="'.$id.'"]')->item(0);
+            $this->assertStringContainsString('form-check-input', $input->getAttribute('class'));
+            $this->assertSame('form-check', $input->parentNode->getAttribute('class'));
+            $this->assertSame('form-check-label', $xpath->query('//label[@for="'.$id.'"]')->item(0)->getAttribute('class'));
+        }
         $aclRights = [
             'Lookup' => ['id' => 'accessLookup', 'code' => 'l'],
             'Read' => ['id' => 'accessRead', 'code' => 'r'],

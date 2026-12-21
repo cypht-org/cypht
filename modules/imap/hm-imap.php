@@ -452,10 +452,11 @@ if (!class_exists('Hm_IMAP')) {
         * @param string $identifier The user or identifier whose permissions are being modified.
         * @param string $rights_modification The modification to the user's rights (e.g., "+rw" to add read and write access,
         *                                    "-w" to remove write access, or "rw" to set read and write access explicitly).
+        * @param bool $isUpdate Whether an existing ACL entry is being edited.
         *
         * @return bool True if the ACL was successfully set, false if an error occurred.
         */
-        public function set_acl($mailbox_name, $identifier, $rights_modification) {
+        public function set_acl($mailbox_name, $identifier, $rights_modification, $isUpdate = false) {
             $command = "SETACL \"$mailbox_name\" \"$identifier\" \"$rights_modification\"\r\n";
 
             $this->send_command($command);
@@ -463,7 +464,7 @@ if (!class_exists('Hm_IMAP')) {
 
             foreach ($response as $line) {
                 if (mb_strpos($line, 'OK') !== false) {
-                    Hm_Msgs::add('Permissions added successfully');
+                    Hm_Msgs::add($isUpdate ? 'Permissions updated successfully' : 'Permissions added successfully');
                     return true;
                 }
                 elseif (mb_strpos($line, 'NO') !== false || mb_strpos($line, 'BAD') !== false) {

@@ -1774,6 +1774,31 @@ class Hm_Output_content_section_end extends Hm_Output_Module {
  * @subpackage core/output
  */
 class Hm_Output_modals extends Hm_Output_Module {
+    private function shareAclRights($idPrefix, $defaultRead = false) {
+        $rights = [
+            ['Lookup', 'l', 'Lookup'],
+            ['Read', 'r', 'Read'],
+            ['Keep Seen', 's', 'KeepSeen'],
+            ['Write', 'w', 'Write'],
+            ['Insert', 'i', 'Insert'],
+            ['Post', 'p', 'Post'],
+            ['Create Mailbox', 'k', 'CreateMailbox'],
+            ['Delete Mailbox', 'x', 'DeleteMailbox'],
+            ['Delete Messages', 't', 'DeleteMessages'],
+            ['Expunge', 'e', 'Expunge'],
+            ['Administer', 'a', 'Administer'],
+            ['Create', 'c', 'Create'],
+            ['Delete', 'd', 'Delete'],
+        ];
+        $html = '';
+        foreach ($rights as [$label, $code, $id]) {
+            $checked = $defaultRead && $code === 'r' ? ' checked' : '';
+            $html .= '<div class="form-check"><input type="checkbox" class="form-check-input acl-right-option" id="'.$idPrefix.$id.'" value="'.$code.'"'.$checked.'>';
+            $html .= '<label class="form-check-label" for="'.$idPrefix.$id.'">'.$this->trans($label).'</label></div>';
+        }
+        return $html;
+    }
+
     /**
      * Outputs modals
      */
@@ -1782,15 +1807,17 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '<div class="modal-dialog modal-lg">';
         $share_folder_modal .= '<div class="modal-content">';
         $share_folder_modal .= '<div class="modal-header">';
-        $share_folder_modal .= '<h5 class="modal-title" id="shareFolderModalLabel">'.$this->trans('Edit Permissions').'</h5>';
+        $share_folder_modal .= '<h5 class="modal-title" id="shareFolderModalLabel">'.$this->trans('Share Folder').'</h5>';
         $share_folder_modal .= '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>';
         $share_folder_modal .= '</div>';
 
+        $share_folder_modal .= '<form id="shareForm" action="" method="POST">';
+        $share_folder_modal .= '<input type="hidden" name="server_id" id="server_id" value="">';
+        $share_folder_modal .= '<input type="hidden" name="folder_uid" id="folder_uid" value="">';
+        $share_folder_modal .= '<input type="hidden" name="folder" id="folder" value="">';
         $share_folder_modal .= '<div class="modal-body">';
         $share_folder_modal .= '<div class="row">';
-
         $share_folder_modal .= '<div class="col-lg-8 col-md-12">';
-
         $share_folder_modal .= '<div id="loadingSpinner" class="text-center">';
         $share_folder_modal .= '<div class="spinner-border text-primary" role="status">';
         $share_folder_modal .= '<span class="visually-hidden">Loading...</span>';
@@ -1807,15 +1834,9 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '</thead>';
         $share_folder_modal .= '<tbody></tbody>';
         $share_folder_modal .= '</table>';
-
         $share_folder_modal .= '</div>';
 
         $share_folder_modal .= '<div class="col-lg-4 col-md-12">';
-        $share_folder_modal .= '<form id="shareForm" action="" method="POST">';
-        $share_folder_modal .= '<input type="hidden" name="server_id" id="server_id" value="">';
-        $share_folder_modal .= '<input type="hidden" name="folder_uid" id="folder_uid" value="">';
-        $share_folder_modal .= '<input type="hidden" name="folder" id="folder" value="">';
-
         $share_folder_modal .= '<div class="mb-3 row">';
         $share_folder_modal .= '<div class="col-12">';
         $share_folder_modal .= '<label class="form-label">'.$this->trans('Identifier').'</label>';
@@ -1835,74 +1856,64 @@ class Hm_Output_modals extends Hm_Output_Module {
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
-
-        $share_folder_modal .= '<div class="mb-3 row">';
-        $share_folder_modal .= '<div class="col-12">';
+        $share_folder_modal .= '<div class="mb-3 row"><div class="col-12">';
         $share_folder_modal .= '<label class="form-label">'.$this->trans('Access Rights').'</label>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessLookup" value="l">';
-        $share_folder_modal .= '<label for="accessLookup">'.$this->trans('Lookup').'</label>';
+        $share_folder_modal .= $this->shareAclRights('access', true);
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessRead" value="r" checked>';
-        $share_folder_modal .= '<label for="accessRead">'.$this->trans('Read').'</label>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessKeepSeen" value="s">';
-        $share_folder_modal .= '<label for="accessKeepSeen">'.$this->trans('Keep Seen').'</label>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessWrite" value="w">';
-        $share_folder_modal .= '<label for="accessWrite">'.$this->trans('Write').'</label>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessInsert" value="i">';
-        $share_folder_modal .= '<label for="accessInsert">'.$this->trans('Insert').'</label>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessPost" value="p">';
-        $share_folder_modal .= '<label for="accessPost">'.$this->trans('Post').'</label>';
+        $share_folder_modal .= '<div class="modal-footer">';
+        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="saveAclPermissions"><span class="spinner-border spinner-border-sm me-1 d-none" id="saveAclSpinner" role="status"><span class="visually-hidden">'.$this->trans('Saving...').'</span></span>'.$this->trans('Save').'</button>';
+        $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Close').'</button>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessCreateMailbox" value="k">';
-        $share_folder_modal .= '<label for="accessCreateMailbox">'.$this->trans('Create Mailbox').'</label>';
+        $share_folder_modal .= '</form>';
         $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessDeleteMailbox" value="x">';
-        $share_folder_modal .= '<label for="accessDeleteMailbox">'.$this->trans('Delete Mailbox').'</label>';
-        $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessDeleteMessages" value="t">';
-        $share_folder_modal .= '<label for="accessDeleteMessages">'.$this->trans('Delete Messages').'</label>';
-        $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessExpunge" value="e">';
-        $share_folder_modal .= '<label for="accessExpunge">'.$this->trans('Expunge').'</label>';
-        $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessAdminister" value="a">';
-        $share_folder_modal .= '<label for="accessAdminister">'.$this->trans('Administer').'</label>';
-        $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessCreate" value="c">';
-        $share_folder_modal .= '<label for="accessCreate">'.$this->trans('Create').'</label>';
-        $share_folder_modal .= '</div>';
-        $share_folder_modal .= '<div>';
-        $share_folder_modal .= '<input type="checkbox" class="acl-right-option" id="accessDelete" value="d">';
-        $share_folder_modal .= '<label for="accessDelete">'.$this->trans('Delete').'</label>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
 
+        $share_folder_modal .= '<div class="modal fade" id="shareAclEditorModal" tabindex="-1" aria-labelledby="shareAclEditorModalLabel" aria-hidden="true">';
+        $share_folder_modal .= '<div class="modal-dialog modal-lg">';
+        $share_folder_modal .= '<div class="modal-content">';
+        $share_folder_modal .= '<div class="modal-header">';
+        $share_folder_modal .= '<h5 class="modal-title" id="shareAclEditorModalLabel">'.$this->trans('Edit Permissions').'</h5>';
+        $share_folder_modal .= '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '<form id="editAclForm" action="" method="POST">';
+        $share_folder_modal .= '<input type="hidden" id="editServerId" value="">';
+        $share_folder_modal .= '<input type="hidden" id="editFolder" value="">';
+        $share_folder_modal .= '<input type="hidden" id="editIdentifier" value="">';
+        $share_folder_modal .= '<div class="modal-body">';
+        $share_folder_modal .= '<div class="mb-3"><label class="form-label">'.$this->trans('Recipient').'</label><div id="editAclRecipient" class="form-control-plaintext"></div></div>';
+        $share_folder_modal .= '<div class="mb-3"><label class="form-label">'.$this->trans('Access Rights').'</label>';
+        $share_folder_modal .= $this->shareAclRights('editAccess');
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '</div>';
         $share_folder_modal .= '<div class="modal-footer">';
-        $share_folder_modal .= '<button type="submit" class="btn btn-primary">'.$this->trans('Save').'</button>';
+        $share_folder_modal .= '<button type="submit" class="btn btn-primary" id="updateAclPermissions"><span class="spinner-border spinner-border-sm me-1 d-none" id="updateAclSpinner" role="status"><span class="visually-hidden">'.$this->trans('Updating...').'</span></span>'.$this->trans('Update Permissions').'</button>';
         $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Cancel').'</button>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</form>';
         $share_folder_modal .= '</div>';
-
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
 
+        $share_folder_modal .= '<div class="modal fade" id="removeAclModal" tabindex="-1" aria-labelledby="removeAclModalLabel" aria-describedby="removeAclDescription" aria-hidden="true">';
+        $share_folder_modal .= '<div class="modal-dialog">';
+        $share_folder_modal .= '<div class="modal-content">';
+        $share_folder_modal .= '<div class="modal-header">';
+        $share_folder_modal .= '<h5 class="modal-title" id="removeAclModalLabel">'.$this->trans('Remove access').'</h5>';
+        $share_folder_modal .= '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '<div class="modal-body" id="removeAclDescription">';
+        $share_folder_modal .= '<p>'.$this->trans('Remove access for this recipient?').'</p>';
+        $share_folder_modal .= '<strong id="removeAclRecipient"></strong>';
+        $share_folder_modal .= '</div>';
+        $share_folder_modal .= '<div class="modal-footer">';
+        $share_folder_modal .= '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">'.$this->trans('Cancel').'</button>';
+        $share_folder_modal .= '<button type="button" class="btn btn-danger" id="confirmRemoveAcl">'.$this->trans('Remove access').'</button>';
+        $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
         $share_folder_modal .= '</div>';
