@@ -180,6 +180,7 @@ class Hm_Handler_process_profile_update extends Hm_Handler_Module {
             'replyto' => $form['profile_replyto'],
             'default' => $default,
             'address' => $form['profile_address'],
+            'domain_aliases' => !empty($this->request->post['profile_domain_aliases']),
             'server' => $server,
             'user' => $user,
             'type' => 'imap'
@@ -443,6 +444,12 @@ function profile_form($form_vals, $id, $smtp_servers, $imap_servers, $out_mod) {
     $res .= '<div class="form-floating mb-3 form-check-create-profile">';
     $res .= '<input type="text" required name="profile_address" class="form-control" value="'.$out_mod->html_safe($form_vals['address']).'" placeholder="'.$out_mod->trans('E-mail Address').' *">';
     $res .= '<label>'.$out_mod->trans('E-mail Address').' *</label></div>';
+
+    // Send from any address of the domain
+    $res .= '<div class="form-check mb-3 form-check-create-profile">';
+    $res .= '<input type="checkbox" class="form-check-input" '.(!empty($form_vals['domain_aliases']) ? 'checked="checked"' : '').' value="1" name="profile_domain_aliases" id="profile_domain_aliases">';
+    $res .= '<label for="profile_domain_aliases" class="form-check-label">'.$out_mod->trans('Allow sending from any address of this domain').'</label>';
+    $res .= '<div class="form-text">'.$out_mod->trans('Replies are sent from the address that received the message. The SMTP server must accept these addresses (catch-all or wildcard sending).').'</div></div>';
 
     // Reply-to
     $res .= '<div class="form-floating mb-3 form-check-create-profile">';

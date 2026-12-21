@@ -84,16 +84,17 @@ var save_compose_state = function(no_files, notice, schedule, callback) {
     var subject = $('.compose_subject').val();
     var to = $('.compose_to').val();
     var smtp = $('.compose_server').val();
+    var from = $('.compose_from_address:enabled').val() ?? '';
     var cc = $('.compose_cc').val();
     var bcc = $('.compose_bcc').val();
     var inreplyto = $('.compose_in_reply_to').val();
     var delivery_receipt = $('#compose_delivery_receipt').prop('checked');
 
     var draft_id = $('.compose_draft_id').val();
-    if (globals.draft_state == body+subject+to+smtp+cc+bcc+uploaded_files) {
+    if (globals.draft_state == body+subject+to+smtp+from+cc+bcc+uploaded_files) {
         return;
     }
-    globals.draft_state = body+subject+to+smtp+cc+bcc+uploaded_files;
+    globals.draft_state = body+subject+to+smtp+from+cc+bcc+uploaded_files;
 
     if (!body && !subject && !to && !cc && !bcc) {
         return;
@@ -103,6 +104,7 @@ var save_compose_state = function(no_files, notice, schedule, callback) {
         {'name': 'draft_body', 'value': body},
         {'name': 'draft_id', 'value': draft_id},
         {'name': 'draft_smtp', 'value': smtp},
+        {'name': 'draft_from_address', 'value': from},
         {'name': 'draft_subject', 'value': subject},
         {'name': 'draft_cc', 'value': cc},
         {'name': 'draft_bcc', 'value': bcc},
@@ -133,6 +135,23 @@ var save_compose_state = function(no_files, notice, schedule, callback) {
             $('.saving_draft').val(0);
         }
     );
+};
+
+var init_compose_from_address = function() {
+    const field = $('.compose_from_address');
+    if (!field.length) {
+        return;
+    }
+    const server = $('.compose_server');
+    const initial = {profile: server.val(), address: field.val()};
+    const update = function() {
+        const option = $(server[0].selectedOptions);
+        const allowed = option.data('aliases') === 1;
+        field.prop('disabled', !allowed).parent().toggleClass('d-none', !allowed);
+        field.val(server.val() === initial.profile && initial.address ? initial.address : option.data('email'));
+    };
+    server.on('change', update);
+    update();
 };
 
 var toggle_recip_flds = function() {

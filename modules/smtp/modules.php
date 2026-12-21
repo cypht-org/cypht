@@ -363,6 +363,14 @@ class Hm_Handler_smtp_save_draft extends Hm_Handler_Module {
         $uploaded_files = !$uploaded_files ? [] : parse_uploaded_files_list($uploaded_files);
         $profiles = $this->get('compose_profiles', array());
         $profile = profile_from_compose_smtp_id($profiles, $smtp);
+        $from_address = $this->request->post['draft_from_address'] ?? '';
+        if ($schedule && !sender_address_is_allowed($profile, $from_address)) {
+            Hm_Msgs::add('The From address must use the domain of the selected profile', 'warning');
+            return;
+        }
+        if ($sender = profile_sender_address($profile, $from_address)) {
+            $profile['replyto'] = $sender;
+        }
 
         if ($this->get('save_draft_to_imap') === false) {
             $from = isset($profile) ? $profile['replyto'] : '';
@@ -747,8 +755,10 @@ class Hm_Handler_process_compose_form_submit extends Hm_Handler_Module {
             'draft_body' => '',
             'draft_subject' => $form['compose_subject'],
             'draft_smtp' => $smtp_id,
-            'draft_compose_smtp_id' => $form['compose_smtp_id']
+            'draft_compose_smtp_id' => $form['compose_smtp_id'],
+            'draft_from_address' => $this->request->post['compose_from_address'] ?? ''
         );
+        $form['compose_from_address'] = $draft['draft_from_address'];
         $delivery_receipt = !empty($this->request->post['compose_delivery_receipt']);
         $from_params = '';
         $recipients_params = '';
@@ -787,6 +797,11 @@ class Hm_Handler_process_compose_form_submit extends Hm_Handler_Module {
 
         /* profile details */
         $profiles = $this->get('compose_profiles', array());
+        if (!sender_address_is_allowed(profile_from_compose_smtp_id($profiles, $form['compose_smtp_id']), $form['compose_from_address'])) {
+            Hm_Msgs::add('The From address must use the domain of the selected profile', 'warning');
+            repopulate_compose_form($draft, $this, $compose_files);
+            return;
+        }
         list($imap_server, $from_name, $reply_to, $from) = get_outbound_msg_profile_detail($form, $profiles, $smtp_details, $this);
 
         /* xoauth2 check */
@@ -1206,6 +1221,18 @@ class Hm_Output_compose_form_content extends Hm_Output_Module {
             }
         }
 
+        $sender = false;
+        if (empty($draft['draft_compose_smtp_id']) && (!empty($reply) || !empty($imap_draft))) {
+            $sender = get_reply_sender($this->get('compose_profiles', array()), !empty($imap_draft) ? $imap_draft : $reply['msg_headers'],
+                $this->get('smtp_servers', array()), $imap_server ?? false, !empty($imap_draft));
+            if ($sender) {
+                $recip = '';
+                $cc = implode(', ', array_filter(explode(', ', (string) $cc), function ($address) use ($sender) {
+                    return !preg_match('/(^|\s)'.preg_quote($sender['address'], '/').'$/i', trim($address));
+                }));
+            }
+        }
+
         $send_disabled = '';
         if (count($this->get('smtp_servers', array())) == 0) {
             $send_disabled = 'disabled="disabled" ';
@@ -1262,6 +1289,9 @@ class Hm_Output_compose_form_content extends Hm_Output_Module {
         if (!empty($draft) && array_key_exists('draft_compose_smtp_id', $draft) && $draft['draft_compose_smtp_id']) {
             $selected_id = $draft['draft_compose_smtp_id'];
         }
+        elseif ($sender) {
+            $selected_id = $sender['smtp_id'];
+        }
         if ($selected_id === false && empty($recip) && !empty($from)) {
             /* This solves the problem when a profile is not associated with the email */
             $server_found = false;
@@ -1307,6 +1337,7 @@ class Hm_Output_compose_form_content extends Hm_Output_Module {
 
         $res .= '</table>'.
             smtp_server_dropdown($this->module_output(), $this, $recip, $selected_id).
+            compose_from_address_field($this->get('compose_profiles', array()), $sender ? $sender['address'] : ($draft['draft_from_address'] ?? ''), $this).
             '<div class="btn-group dropup">
                 <button class="smtp_send_placeholder btn btn-primary mt-3" type="button" '.$send_disabled.'>'.$this->trans('Send').'</button><input class="smtp_send d-none" type="submit" value="'.$this->trans('Send').'" name="smtp_send"/>
                 <button type="button" class="smtp_schedule_send btn btn-primary mt-3 dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" '.$send_disabled.'>
@@ -1803,7 +1834,7 @@ function smtp_server_dropdown($data, $output_mod, $recip, $selected_id=false) {
             $smtp_profiles = profiles_by_smtp_id($profiles, $vals['id']);
             if (count($smtp_profiles) > 0) {
                 foreach ($smtp_profiles as $index => $profile) {
-                    $res .= '<option data-email="'.$profile['address'].'"';
+                    $res .= '<option data-email="'.$profile['address'].'"'.(!empty($profile['domain_aliases']) ? ' data-aliases="1" ' : '');
                     if ((string) $selected === sprintf('%s.%s', $vals['id'], ($index + 1)) || (! mb_strstr(strval($selected), '.') && strval($selected) === strval($vals['id']))) {
                         $res .= 'selected="selected" ';
                     }
@@ -1966,6 +1997,131 @@ function get_primary_recipient($profiles, $headers, $smtp_servers, $is_draft=Fal
         }
     }
     return false;
+}}
+
+/**
+ * Get the address of a profile domain a message can be sent from
+ * @subpackage smtp/functions
+ * @param array|false $profile profile used to send the message
+ * @param string $address requested From address
+ * @return string|false
+ */
+if (!hm_exists('profile_sender_address')) {
+function profile_sender_address($profile, $address) {
+    $address = trim((string) $address);
+    if (empty($profile['domain_aliases']) || preg_match('/[\s<>,;"]/', $address) || !is_email_address($address)) {
+        return false;
+    }
+    $domain = mb_strrchr($profile['address'], '@');
+    if (!$domain || mb_strtolower($domain) !== mb_strtolower(mb_strrchr($address, '@'))) {
+        return false;
+    }
+    return $address;
+}}
+
+/**
+ * Check a requested From address, which is only used by profiles that allow the addresses of their domain
+ * @subpackage smtp/functions
+ * @param array|false $profile profile used to send the message
+ * @param string $address requested From address
+ * @return bool
+ */
+if (!hm_exists('sender_address_is_allowed')) {
+function sender_address_is_allowed($profile, $address) {
+    return empty($profile['domain_aliases']) || trim((string) $address) === '' || profile_sender_address($profile, $address) !== false;
+}}
+
+/**
+ * Get all the addresses of some message headers
+ * @subpackage smtp/functions
+ * @param array $headers message headers with lower case names
+ * @param array $flds names of the headers to read
+ * @return array
+ */
+if (!hm_exists('header_addresses')) {
+function header_addresses($headers, $flds) {
+    $addresses = array();
+    foreach ($flds as $fld) {
+        foreach ((array) ($headers[$fld] ?? array()) as $value) {
+            foreach (process_address_fld($value) as $address) {
+                $addresses[] = $address['email'];
+            }
+        }
+    }
+    return $addresses;
+}}
+
+/**
+ * Find the address a reply must be sent from when the message was sent to an address of a profile domain
+ * @subpackage smtp/functions
+ * @param array $profiles list of profiles
+ * @param array $headers headers of the message to reply to, or of the draft
+ * @param array $smtp_servers list of SMTP servers
+ * @param array|false $imap_server account of the message, its profiles are used first
+ * @param bool $is_draft true for a draft, where only the From address is used
+ * @return array|false address and value of the profile in the compose form
+ */
+if (!hm_exists('get_reply_sender')) {
+function get_reply_sender($profiles, $headers, $smtp_servers, $imap_server=false, $is_draft=false) {
+    $senders = array();
+    $other_senders = array();
+    $known = array();
+    foreach ($smtp_servers as $vals) {
+        $known[] = mb_strtolower($vals['user'] ?? '');
+        foreach (profiles_by_smtp_id($profiles, $vals['id']) as $index => $profile) {
+            $known[] = mb_strtolower($profile['address']);
+            $known[] = mb_strtolower($profile['user'] ?? '');
+            if (empty($profile['domain_aliases'])) {
+                continue;
+            }
+            $id = $vals['id'].'.'.($index + 1);
+            if ($imap_server && $profile['server'] == $imap_server['server'] && $profile['user'] == $imap_server['user']) {
+                $senders[$id] = $profile;
+            }
+            else {
+                $other_senders[$id] = $profile;
+            }
+        }
+    }
+    $senders += $other_senders;
+    if (!$senders) {
+        return false;
+    }
+    $headers = lc_headers($headers);
+    $main_flds = $is_draft ? array('from') : array('x-original-to', 'envelope-to', 'to', 'cc');
+    if (array_intersect(array_map('mb_strtolower', header_addresses($headers, $main_flds)), $known)) {
+        return false;
+    }
+    $flds = $is_draft ? $main_flds : array('x-original-to', 'envelope-to', 'x-delivered-to', 'delivered-to', 'to', 'cc');
+    foreach (header_addresses($headers, $flds) as $address) {
+        if (in_array(mb_strtolower($address), $known, true)) {
+            continue;
+        }
+        foreach ($senders as $id => $profile) {
+            if (profile_sender_address($profile, $address)) {
+                return array('address' => $address, 'smtp_id' => $id);
+            }
+        }
+    }
+    return false;
+}}
+
+/**
+ * Build the From address field, displayed when the selected profile allows the addresses of its domain
+ * @subpackage smtp/functions
+ * @param array $profiles list of profiles
+ * @param string $address From address
+ * @param object $output_mod output module
+ * @return string
+ */
+if (!hm_exists('compose_from_address_field')) {
+function compose_from_address_field($profiles, $address, $output_mod) {
+    if (!array_filter(array_column($profiles, 'domain_aliases'))) {
+        return '';
+    }
+    return '<div class="form-floating mt-3 d-none">'.
+        '<input disabled="disabled" autocomplete="off" value="'.$output_mod->html_safe($address).'" name="compose_from_address" class="compose_from_address form-control" type="text" placeholder="'.$output_mod->trans('From address').'" id="compose_from_address" />'.
+        '<label for="compose_from_address">'.$output_mod->trans('From address').'</label></div>';
 }}
 
 /**
@@ -2538,6 +2694,13 @@ function get_outbound_msg_profile_detail($form, $profiles, $smtp_details, $hmod)
         $reply_to = $profile['replyto'];
         if ($profile['address']) {
             $from = $profile['address'];
+        }
+        $sender = profile_sender_address($profile, $form['compose_from_address'] ?? '');
+        if ($sender && mb_strtolower($sender) !== mb_strtolower($from)) {
+            if (!trim($reply_to) || mb_strtolower(trim($reply_to)) === mb_strtolower($from)) {
+                $reply_to = $sender;
+            }
+            $from = $sender;
         }
     }
     if ($from == $smtp_details['user'] && mb_strpos($from, '@') === false) {

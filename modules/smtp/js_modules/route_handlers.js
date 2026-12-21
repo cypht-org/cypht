@@ -242,6 +242,7 @@ function applySmtpComposePageHandlers(routeParams) {
     $('.compose_server').on('change', function() {
         get_smtp_profile($('.compose_server').val(), getSmtpProfileCallback);
     });
+    init_compose_from_address();
     if($('.compose_attach_button').attr('disabled') == 'disabled'){
         check_attachment_dir_access();
     };
