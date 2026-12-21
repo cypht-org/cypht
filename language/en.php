@@ -261,6 +261,7 @@ return array(
     'Kinyarwanda' => false,
     'German' => false,
     'Italian' => false,
+    'Swedish' => false,
     'Attachment' => false,
     'Tags' => false,
     'Light Blue' => false,
