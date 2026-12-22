@@ -364,6 +364,40 @@ class Hm_JMAP {
     }
 
     /**
+     * Same as get_mailbox_page() with the newest message of each thread instead of
+     * every message, in a single request
+     * @return array number of threads and the messages of the page
+     */
+    public function get_conversation_page($mailbox, $sort, $rev, $filter, $offset=0, $limit=0, $keyword=false) {
+        $this->select_mailbox($mailbox);
+        $filter = $this->flag_filter($filter) + array('inMailbox' => $this->folder_name_to_id($mailbox));
+        if ($keyword) {
+            $filter['text'] = $keyword;
+        }
+        $methods = array(
+            array('Email/query', array(
+                'accountId' => $this->account_id,
+                'filter' => $filter,
+                'sort' => array(array('property' => $this->sorts[$sort], 'isAscending' => !$rev)),
+                'collapseThreads' => true,
+                'position' => (int) $offset,
+                'limit' => (int) $limit,
+                'calculateTotal' => true
+            ), 'gcp'),
+            $this->message_list_method(array('#ids' => array('resultOf' => 'gcp', 'name' => 'Email/query', 'path' => '/ids')))
+        );
+        $res = $this->send_command($this->api_url, $methods);
+        $total = $this->search_response($res, array(0, 1, 'total'), 0);
+        $msgs = array();
+        foreach ($this->search_response($res, array(1, 1, 'list'), array()) as $msg) {
+            $msgs[$msg['id']] = $this->normalize_headers($msg);
+        }
+        $order = array_flip($this->search_response($res, array(0, 1, 'ids'), array()));
+        $this->setup_selected_mailbox($mailbox, $total);
+        return array($total, array_replace(array_intersect_key($order, $msgs), $msgs));
+    }
+
+    /**
      * Return all the folders contained at a hierarchy level, and if possible, if they have sub-folders
      * @param string $level mailbox name or empty string for the top level
      * @return array list of matching folders

@@ -309,6 +309,27 @@ class Hm_Mailbox {
         return $messages;
     }
 
+    /**
+     * Get a page with the newest message of each conversation, when the server can
+     * @return array|false number of conversations and the messages, or false when not available
+     */
+    public function get_conversation_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword = false, $max = 20) {
+        if ($this->type === self::TYPE_IMAP || ! $this->select_folder($folder)) {
+            return false;
+        }
+        $messages = $this->connection->get_conversation_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $max);
+        if ($messages === false) {
+            return false;
+        }
+        if ($this->type === self::TYPE_EWS) {
+            $folder = $this->selected_folder['id'];
+        }
+        foreach ($messages[1] as &$msg) {
+            $msg['folder'] = bin2hex($folder);
+        }
+        return $messages;
+    }
+
     public function get_message_headers($folder, $msg_id) {
         if (! $this->select_folder($folder)) {
             return;
@@ -641,13 +662,14 @@ class Hm_Mailbox {
      * @param string $folder folder of the messages
      * @param array $msg_ids message UIDs
      * @param array $skip message UIDs to leave out
+     * @param bool $names false when the folder names are not needed
      * @return array|false list of messages with a folder key, or false when not available
      */
-    public function get_conversation_messages($folder, $msg_ids, $skip = []) {
+    public function get_conversation_messages($folder, $msg_ids, $skip = [], $names = true) {
         if ($this->type === self::TYPE_IMAP || ! $this->authed()) {
             return false;
         }
-        return array_filter($this->connection->get_conversation($msg_ids, $folder, $skip), function($msg) use ($folder, $skip) {
+        return array_filter($this->connection->get_conversation($msg_ids, $folder, $skip, $names), function($msg) use ($folder, $skip) {
             return $msg['folder'] !== $folder || ! in_array($msg['uid'], $skip);
         });
     }

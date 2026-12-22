@@ -50,6 +50,9 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
                 $calls = json_decode($body, true)['methodCalls'];
                 $this->requests[] = $calls;
                 return array('methodResponses' => array_map(function ($call) {
+                    if ($call[0] === 'Email/query') {
+                        return array($call[0], array('ids' => array_reverse(array_column($this->emails, 'id')), 'total' => 7), $call[2]);
+                    }
                     $list = $call[0] === 'Mailbox/get' ? array(array('totalEmails' => 3, 'unreadEmails' => 0)) : $this->emails;
                     return array($call[0], array('list' => $list), $call[2]);
                 }, $calls));
@@ -115,6 +118,27 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $this->assertSame('alice@x.com', $list['e2']['to']);
         $this->assertSame(array(array('part' => '3', 'name' => 'report.pdf', 'size' => '2.05 KB', 'type' => 'application')), $list['e2']['attachments']);
         $this->assertSame(array(), $jmap->get_message_list(array()));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_jmap_conversation_page() {
+        $requests = array();
+        $emails = array($this->email('e1', 'm1'), $this->email('e2', 'm1'));
+        $mailbox = $this->mailbox('jmap', $this->jmap($emails, $requests));
+        list($total, $messages) = $mailbox->get_conversation_page('INBOX', 'ARRIVAL', true, 'UNSEEN', 20, 10);
+
+        $this->assertSame(7, $total);
+        $this->assertSame(array('e2', 'e1'), array_keys($messages));
+        $this->assertSame(bin2hex('INBOX'), $messages['e1']['folder']);
+        $calls = end($requests);
+        $this->assertSame(array('Email/query', 'Email/get'), array_column($calls, 0));
+        $this->assertTrue($calls[0][1]['collapseThreads']);
+        $this->assertSame(array(20, 10), array($calls[0][1]['position'], $calls[0][1]['limit']));
+        $this->assertSame('$seen', $calls[0][1]['filter']['notKeyword']);
+        $this->assertSame('gcp', $calls[1][1]['#ids']['resultOf']);
     }
 
     /**
@@ -361,6 +385,11 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
                 $name = basename($action);
                 $this->requests[] = array($name, $request);
                 $body = array_shift($this->responses[$name]);
+                if ($name === 'FindConversation') {
+                    return '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'.
+                        '<m:FindConversationResponse ResponseClass="Success" xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types">'.
+                        '<m:ResponseCode>NoError</m:ResponseCode>'.$body.'</m:FindConversationResponse></s:Body></s:Envelope>';
+                }
                 return '<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>'.
                     '<m:'.$name.'Response xmlns:m="http://schemas.microsoft.com/exchange/services/2006/messages" xmlns:t="http://schemas.microsoft.com/exchange/services/2006/types"><m:ResponseMessages>'.
                     $body.'</m:ResponseMessages></m:'.$name.'Response></s:Body></s:Envelope>';
@@ -462,6 +491,49 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $this->assertStringContainsString('"conv1"', $requests[1][1]);
         $this->assertStringContainsString('"conv2"', $requests[1][1]);
         $this->assertStringNotContainsString('"item2"', end($requests)[1]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_ews_conversation_page() {
+        $conversation = function ($id, $items) {
+            $ids = implode('', array_map(function ($item) { return '<t:ItemId Id="'.$item.'" ChangeKey="k"/>'; }, $items));
+            return '<t:Conversation><t:ConversationId Id="'.$id.'"/><t:ItemIds>'.$ids.'</t:ItemIds></t:Conversation>';
+        };
+        $requests = array();
+        $ews = $this->ews(array(
+            'GetFolder' => array($this->folder('inboxid', 'Inbox'), $this->folder('inboxid', 'Inbox')),
+            'FindConversation' => array('<m:Conversations>'.$conversation('conv1', array('item3', 'item2')).$conversation('conv2', array('item5')).'</m:Conversations><m:TotalConversationsInView>9</m:TotalConversationsInView><m:IndexedOffset>2</m:IndexedOffset>'),
+            'GetItem' => array(
+                $this->details('item3').$this->details('item2').$this->details('item5'),
+                $this->details('item1'),
+            ),
+            'GetConversationItems' => array(
+                $this->response('GetConversationItems', '<m:Conversation><t:ConversationId Id="conv1"/><t:SyncState>s</t:SyncState><t:ConversationNodes>'.
+                    '<t:ConversationNode><t:Items><t:Message><t:ItemId Id="item1" ChangeKey="k"/><t:ParentFolderId Id="sentid" ChangeKey="k"/></t:Message></t:Items></t:ConversationNode>'.
+                    '<t:ConversationNode><t:Items><t:Message><t:ItemId Id="item3" ChangeKey="k"/><t:ParentFolderId Id="inboxid" ChangeKey="k"/></t:Message></t:Items></t:ConversationNode>'.
+                    '</t:ConversationNodes></m:Conversation>'),
+            ),
+        ), $requests);
+        $mailbox = $this->mailbox('ews', $ews);
+        list($total, $messages) = $mailbox->get_conversation_page('inbox', 'ARRIVAL', true, 'ALL', 0, 2, false, 20);
+
+        $this->assertSame(9, $total);
+        $this->assertSame(array(bin2hex('item3'), bin2hex('item2'), bin2hex('item5')), array_keys($messages));
+        $this->assertSame(bin2hex('inbox'), $messages[bin2hex('item3')]['folder']);
+        $this->assertStringContainsString('LastDeliveryTime', $requests[1][1]);
+        $this->assertStringContainsString('Descending', $requests[1][1]);
+
+        $uids = array(bin2hex('item3'));
+        $related = $mailbox->get_conversation_messages('inboxid', $uids, $uids, false);
+        $this->assertSame(array(bin2hex('item1') => 'sentid'), array_column($related, 'folder', 'uid'));
+        $this->assertArrayNotHasKey('folder_name', reset($related));
+        $this->assertSame(array('GetFolder', 'FindConversation', 'GetItem', 'GetConversationItems', 'GetItem'), array_column($requests, 0));
+        $this->assertStringContainsString('"conv1"', $requests[3][1]);
+
+        $this->assertFalse($mailbox->get_conversation_page('inbox', 'ARRIVAL', true, 'UNSEEN', 0, 2, false, 20));
     }
 
     /**

@@ -30,6 +30,7 @@ class Hm_EWS {
     protected $ews;
     protected $api;
     protected $authed = false;
+    protected $conversationIds = [];
 
     // Extended property tags and their values defined in MS-OXOFLAG, MS-OXPROPS, MS-OXOMSG, MS-OXCMSG specs
     const PID_TAG_FLAG_STATUS = 0x1090;
@@ -351,15 +352,16 @@ class Hm_EWS {
      * searching in specific fields (e.g. advanced search) or Restrictions list when requesting
      * filtering by extended properties as answered or unanswered emails.
      */
-    public function search($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders) {
+    private function list_folder_id($folder) {
         $lower_folder = strtolower($folder);
         if ($this->is_distinguished_folder($lower_folder)) {
-            $folderObj = new Type\DistinguishedFolderIdType($lower_folder);
-        } elseif (ctype_xdigit($folder)) {
-            $folderObj = new Type\FolderIdType(hex2bin($folder));
-        } else {
-            $folderObj = new Type\FolderIdType($folder);
+            return new Type\DistinguishedFolderIdType($lower_folder);
         }
+        return new Type\FolderIdType(ctype_xdigit($folder) ? hex2bin($folder) : $folder);
+    }
+
+    public function search($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders) {
+        $folderObj = $this->list_folder_id($folder);
 
         $request = array(
             'Traversal' => 'Shallow',
@@ -559,6 +561,45 @@ class Hm_EWS {
         return [$total, $this->get_message_list($itemIds, $include_preview)];
     }
 
+    /**
+     * Get a page of conversations with their messages of the folder, sorted by
+     * their last message, when the whole folder is listed
+     * @param int $max messages per conversation
+     * @return array|false number of conversations and the messages, or false when not available
+     */
+    public function get_conversation_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $max) {
+        if ($flag_filter !== 'ALL' || $keyword || ! in_array($sort, ['ARRIVAL', 'DATE'], true)) {
+            return false;
+        }
+        try {
+            $result = $this->ews->FindConversation(Type::buildFromArray([
+                'IndexedPageItemView' => ['MaxEntriesReturned' => $limit, 'Offset' => $offset, 'BasePoint' => 'Beginning'],
+                'SortOrder' => ['FieldOrder' => [
+                    'Order' => $reverse ? 'Descending' : 'Ascending',
+                    'FieldURI' => ['FieldURI' => 'conversation:LastDeliveryTime'],
+                ]],
+                'ParentFolderId' => $this->list_folder_id($folder)->toArray(true),
+            ]));
+        } catch (\Exception $e) {
+            Hm_Debug::add('EWS conversation page: ' . $e->getMessage());
+            return false;
+        }
+        $conversations = $result->getConversations() ?: [];
+        $itemIds = [];
+        foreach (is_array($conversations) ? $conversations : [$conversations] as $conversation) {
+            $ids = $conversation->getItemIds();
+            $ids = is_object($ids) && method_exists($ids, 'getItemId') ? $ids->getItemId() : $ids;
+            foreach (array_slice(is_array($ids) ? $ids : array_filter([$ids]), 0, $max) as $id) {
+                $itemIds[] = bin2hex($id->getId());
+                if ($conversation->getConversationId()) {
+                    $this->conversationIds[bin2hex($id->getId())] = $conversation->getConversationId()->getId();
+                }
+            }
+        }
+        $messages = $this->get_message_list($itemIds);
+        return [(int) $result->getTotalConversationsInView(), array_replace(array_intersect_key(array_flip($itemIds), $messages), $messages)];
+    }
+
     public function get_message_list($itemIds, $include_preview = false) {
 
         if (empty($itemIds)) {
@@ -614,27 +655,34 @@ class Hm_EWS {
      * @param array $itemIds message ids
      * @param string $folder folder of the messages
      * @param array $skip message ids to leave out
+     * @param bool $names false to leave out the folder_name key, it costs a request per folder
      * @return array list of messages with folder and folder_name keys
      */
-    public function get_conversation($itemIds, $folder, $skip = []) {
+    public function get_conversation($itemIds, $folder, $skip = [], $names = true) {
         try {
-            $items = $this->ews->GetItem(Type::buildFromArray([
-                'ItemShape' => [
-                    'BaseShape' => 'IdOnly',
-                    'AdditionalProperties' => [
-                        'FieldURI' => [['FieldURI' => 'item:ConversationId'], ['FieldURI' => 'item:ParentFolderId']],
+            $conversationIds = array_intersect_key($this->conversationIds, array_flip($itemIds));
+            if (count($conversationIds) < count(array_unique($itemIds))) {
+                $conversationIds = [];
+                $items = $this->ews->GetItem(Type::buildFromArray([
+                    'ItemShape' => [
+                        'BaseShape' => 'IdOnly',
+                        'AdditionalProperties' => [
+                            'FieldURI' => [['FieldURI' => 'item:ConversationId']],
+                        ],
                     ],
-                ],
-                'ItemIds' => ['ItemId' => array_map(function($id) {
-                    return ['Id' => hex2bin($id)];
-                }, array_values($itemIds))],
-            ]));
-            $items = is_array($items) ? $items : [$items];
-            $conversations = [];
-            foreach ($items as $item) {
-                if ($item->getConversationId()) {
-                    $conversations[$item->getConversationId()->getId()] = ['ConversationId' => ['Id' => $item->getConversationId()->getId()]];
+                    'ItemIds' => ['ItemId' => array_map(function($id) {
+                        return ['Id' => hex2bin($id)];
+                    }, array_values($itemIds))],
+                ]));
+                foreach (is_array($items) ? $items : [$items] as $item) {
+                    if ($item->getConversationId()) {
+                        $conversationIds[] = $item->getConversationId()->getId();
+                    }
                 }
+            }
+            $conversations = [];
+            foreach (array_unique($conversationIds) as $conversationId) {
+                $conversations[] = ['ConversationId' => ['Id' => $conversationId]];
             }
             if (! $conversations) {
                 return [];
@@ -662,24 +710,25 @@ class Hm_EWS {
             Hm_Debug::add('EWS conversation: ' . $e->getMessage());
             return [];
         }
-        $currentFolder = $items[0]->getParentFolderId()->getId();
         $folders = [];
         foreach ($this->collect_items($response) as $found) {
             $folders[bin2hex($found->getItemId()->getId())] = $found->getParentFolderId()->getId();
         }
+        $current = array_intersect_key($folders, array_flip($itemIds));
+        $currentFolder = reset($current) ?: null;
         $folders = array_diff_key($folders, array_flip($skip));
         if (! $skip && ! array_intersect_key($folders, array_flip($itemIds))) {
             return [];
         }
-        $names = [];
+        $folderNames = [];
         $messages = [];
         foreach ($this->get_message_list(array_keys($folders), true) as $uid => $msg) {
             $id = $folders[$uid] ?? $currentFolder;
-            if (! isset($names[$id])) {
-                $names[$id] = $this->get_folder_status($id, false)['name'] ?? $id;
-            }
             $msg['folder'] = $id === $currentFolder ? $folder : $id;
-            $msg['folder_name'] = $names[$id];
+            if ($names) {
+                $folderNames[$id] = $folderNames[$id] ?? ($this->get_folder_status($id, false)['name'] ?? $id);
+                $msg['folder_name'] = $folderNames[$id];
+            }
             $messages[] = $msg;
         }
         return $messages;

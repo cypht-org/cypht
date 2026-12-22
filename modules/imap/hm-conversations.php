@@ -48,6 +48,7 @@ class Hm_Conversations {
     private $slowest = 0;
     private $threads = array();
     private $cache;
+    private $collapsed = array();
     private $cache_id = '';
 
     /**
@@ -90,7 +91,9 @@ class Hm_Conversations {
     public function get_page($folder, $sort, $reverse, $filter, $offset, $limit, $keyword = false, $trusted_senders = array(), $include_preview = false, $active_body_structure = true) {
         $threads = $limit ? $this->get_threads($folder) : false;
         if (!$threads) {
-            return $this->mailbox->get_messages($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
+            $page = $limit ? $this->mailbox->get_conversation_page($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, self::LIST_LIMIT) : false;
+            $this->collapsed[$folder] = $page !== false;
+            return $page ?: $this->mailbox->get_messages($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
         }
         $terms = $keyword ? array(array('TEXT', $keyword)) : array();
         foreach ($trusted_senders ?: array() as $sender) {
@@ -122,7 +125,7 @@ class Hm_Conversations {
             $searched = array_values(array_filter($rows, function ($row) use ($missing) {
                 return in_array((string) $row['uid'], $missing, true);
             }));
-            $found = $this->mailbox->get_conversation_messages($folder, $missing, $uids);
+            $found = $this->mailbox->get_conversation_messages($folder, $missing, $uids, false);
             if ($found === false) {
                 $all_mail = $this->get_all_mail_folder($rows);
                 $found = $this->find_related($folder, $searched, $all_mail ? array($all_mail) : $this->get_main_folders(), false);
@@ -134,7 +137,7 @@ class Hm_Conversations {
             $first = reset($rows);
             $rows = add_conversation_rows($rows, array_filter($related, function ($msg) use ($folder) {
                 return $msg['folder'] === $folder;
-            }), self::LIST_LIMIT, $sort);
+            }), self::LIST_LIMIT, empty($this->collapsed[$folder]) ? $sort : array());
             $rows = array_map(function ($msg) use ($first) {
                 return array_merge($msg, array('server_id' => $first['server_id'], 'server_name' => $first['server_name'], 'folder' => $first['folder']));
             }, $rows);

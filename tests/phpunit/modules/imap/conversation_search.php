@@ -32,6 +32,7 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
             public $page = array();
             public $delay = 0;
             public $validity = '1';
+            public $conversation_page = false;
             private $folders;
             private $threads;
             private $exposed;
@@ -55,6 +56,10 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
             public function get_messages(...$args) {
                 $this->page = $args;
                 return array(count($this->folders[$args[0]]), $this->get_message_list($args[0], array_slice(array_column($this->folders[$args[0]], 'uid'), $args[4], $args[5])));
+            }
+            public function get_conversation_page(...$args) {
+                $this->page = $args;
+                return $this->conversation_page;
             }
             public function server_type() {
                 return 'IMAP';
@@ -312,6 +317,28 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
         $this->assertSame($searches, count($mailbox->searches));
         $this->assertSame(array(array('INBOX', array('7'))), $mailbox->fetched);
         $this->assertSame(array(9, 8, 7), array_column($added, 'uid'));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_page_of_conversations_from_the_server() {
+        $rows = array($this->message(9, 'c', 'a b'), $this->message(5, 'x'));
+        $mailbox = $this->mailbox(array('INBOX' => array_merge($rows, array($this->message(12, 'd', 'a'), $this->message(3, 'b', 'a'))), 'Sent' => array()));
+        $mailbox->conversation_page = array(4, $rows);
+        $conversations = new Hm_Conversations($mailbox, $this->specials);
+        $this->assertSame(array(4, $rows), $conversations->get_page('INBOX', 'ARRIVAL', true, 'ALL', 10, 2));
+        $this->assertSame(array('INBOX', 'ARRIVAL', true, 'ALL', 10, 2, false, Hm_Conversations::LIST_LIMIT), $mailbox->page);
+
+        $res = $conversations->complete('INBOX', $this->in_folder($rows, 'INBOX'), true, array('ARRIVAL', true));
+        $this->assertSame(array(9, 5, 12, 3), array_column($res, 'uid'));
+
+        $mailbox->conversation_page = false;
+        $messages = new Hm_Conversations($mailbox, $this->specials);
+        $messages->get_page('INBOX', 'ARRIVAL', true, 'ALL', 10, 2);
+        $res = $messages->complete('INBOX', $this->in_folder($rows, 'INBOX'), true, array('ARRIVAL', true));
+        $this->assertSame(array(9, 5, 3), array_column($res, 'uid'));
     }
 
     /**
