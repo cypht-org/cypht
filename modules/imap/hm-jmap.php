@@ -912,7 +912,7 @@ class Hm_JMAP {
         if (array_key_exists('subParts', $data)) {
             $top['subs'] = $this->parse_subs($data['subParts']);
         }
-        if (array_key_exists('partId', $data)) {
+        if (isset($data['partId'])) {
             return array((string) $data['partId'] === '0' ? '1' : $data['partId'] => $top);
         }
         return array($top);
