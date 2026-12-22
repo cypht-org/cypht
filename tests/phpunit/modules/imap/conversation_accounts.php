@@ -196,8 +196,40 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
         $this->assertSame(array(array('1', '2')), $mailbox->get_threads('INBOX', 12));
         $this->assertFalse($mailbox->get_threads('INBOX', 11));
         $this->assertFalse($mailbox->get_conversation_messages('INBOX', array('1')));
+        $connection->extensions = array('X-GM-EXT-1');
+        $this->assertSame(array(array('1', '2')), $mailbox->get_threads('INBOX', 12));
         $connection->extensions = array();
         $this->assertFalse($mailbox->get_threads('INBOX', 12));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_imap_sort_without_the_extension_fetches_the_folder_once() {
+        $connection = new class {
+            public $selected_mailbox = array('name' => 'INBOX', 'detail' => array('exists' => '3'));
+            public $calls = array();
+            public function is_supported($name) {
+                return false;
+            }
+            public function sort_by_fetch(...$args) {
+                $this->calls[] = array('sort_by_fetch', $args);
+                return array('3', '1');
+            }
+            public function search(...$args) {
+                $this->calls[] = array('search', $args);
+                return array('1', '3');
+            }
+        };
+        $mailbox = $this->mailbox('imap', $connection);
+        $this->assertSame(array('3', '1'), $mailbox->search('INBOX', 'ALL', array(), 'ARRIVAL', true));
+        $this->assertSame(array(array('sort_by_fetch', array('ARRIVAL', true, 'UNDELETED'))), $connection->calls);
+
+        $connection->calls = array();
+        $mailbox->search('INBOX', 'UNSEEN', array(array('TEXT', 'plan')), 'ARRIVAL', true);
+        $this->assertSame(array('search', 'sort_by_fetch'), array_column($connection->calls, 0));
+        $this->assertSame('1,3', $connection->calls[1][1][3]);
     }
 
     /**

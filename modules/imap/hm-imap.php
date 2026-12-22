@@ -1572,13 +1572,13 @@ if (!class_exists('Hm_IMAP')) {
         }
 
         /**
-         * Use the THREAD extension to find the conversations of the selected mailbox
+         * Use the THREAD extension, or the Gmail thread ids, to find the conversations of the selected mailbox
          * @return array|false lists of UIDs, without the messages that are alone, or false when not supported
          */
         public function get_threads() {
             $algorithm = $this->is_supported('THREAD=REFS') ? 'REFS' : 'REFERENCES';
             if (!$this->is_supported('THREAD='.$algorithm)) {
-                return false;
+                return $this->is_supported('X-GM-EXT-1') ? $this->get_gmail_threads() : false;
             }
             $command = 'UID THREAD '.$algorithm." US-ASCII UNDELETED\r\n";
             $cache = $this->check_cache($command);
@@ -1596,6 +1596,43 @@ if (!class_exists('Hm_IMAP')) {
                     $threads = array_merge($threads, $this->parse_thread_response(implode(' ', array_slice($vals, 2)), $algorithm == 'REFERENCES'));
                 }
             }
+            return $this->cache_return_val($threads, $command);
+        }
+
+        /**
+         * @return array|false lists of UIDs sharing a Gmail thread id
+         */
+        protected function get_gmail_threads() {
+            $command = "UID FETCH 1:* (X-GM-THRID)\r\n";
+            $cache = $this->check_cache($command);
+            if ($cache !== false) {
+                return $cache;
+            }
+            $this->send_command($command);
+            $result = $this->get_response(false, true);
+            if (!$this->check_response($result, true)) {
+                return false;
+            }
+            $threads = array();
+            foreach ($result as $vals) {
+                $uid = '';
+                $thread = '';
+                foreach ($vals as $i => $v) {
+                    $name = mb_strtoupper((string) $v);
+                    if ($name === 'UID') {
+                        $uid = (string) ($vals[$i + 1] ?? '');
+                    }
+                    elseif ($name === 'X-GM-THRID') {
+                        $thread = (string) ($vals[$i + 1] ?? '');
+                    }
+                }
+                if (ctype_digit($uid) && ctype_digit($thread)) {
+                    $threads[$thread][] = $uid;
+                }
+            }
+            $threads = array_values(array_filter($threads, function ($uids) {
+                return count($uids) > 1;
+            }));
             return $this->cache_return_val($threads, $command);
         }
 

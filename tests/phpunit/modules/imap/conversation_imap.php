@@ -85,6 +85,17 @@ class Hm_Test_Conversation_Imap extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_gmail_threads() {
+        $imap = $this->imap(array('x-gm-ext-1'), "* 1 FETCH (X-GM-THRID 1700 UID 4)\r\n* 2 FETCH (X-GM-THRID 1800 UID 5)\r\n* 3 FETCH (UID 6 X-GM-THRID 1700)\r\nA1 OK done\r\n");
+        $this->assertSame(array(array('4', '6')), $imap->get_threads());
+        $this->assertSame(array('UID FETCH 1:* (X-GM-THRID)'), $imap->sent);
+        $this->assertFalse($this->imap(array('x-gm-ext-1'), "A1 BAD no\r\n")->get_threads());
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_threads_without_the_extension() {
         $imap = $this->imap(array('sort', 'thread=orderedsubject'), '');
         $this->assertFalse($imap->get_threads());

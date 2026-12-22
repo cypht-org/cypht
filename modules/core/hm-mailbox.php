@@ -625,6 +625,8 @@ class Hm_Mailbox {
                 if ($this->connection->is_supported('SORT')) {
                     // use fast sort extension and search simultanously
                     $uids = $this->connection->get_message_sort_order($sort, $reverse, $target, $terms, $exclude_deleted, $only_auto_bcc);
+                } elseif (! $terms && ! $only_auto_bcc && ($target === 'ALL' || ! $exclude_deleted)) {
+                    $uids = $this->connection->sort_by_fetch($sort, $reverse, $exclude_deleted ? 'UNDELETED' : $target);
                 } else {
                     // search first and then sort only the found ones by fetch
                     $uids = $this->connection->search($target, false, $terms, [], $exclude_deleted, $only_auto_bcc);
@@ -651,7 +653,7 @@ class Hm_Mailbox {
      * @return array|false lists of UIDs, without the messages that are alone, or false when not available
      */
     public function get_threads($folder, $max_size) {
-        if ($this->type !== self::TYPE_IMAP || ! $this->connection->is_supported('SORT') || ! $this->select_folder($folder)) {
+        if ($this->type !== self::TYPE_IMAP || ! ($this->connection->is_supported('SORT') || $this->connection->is_supported('X-GM-EXT-1')) || ! $this->select_folder($folder)) {
             return false;
         }
         return $this->connection->selected_mailbox['detail']['exists'] > $max_size ? false : $this->connection->get_threads();
