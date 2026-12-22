@@ -885,7 +885,7 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
             $mailbox = Hm_IMAP_List::get_connected_mailbox($form['imap_server_id'], $this->cache);
             if ($mailbox && $mailbox->authed()) {
                 $this->out('imap_mailbox_page_path', $path);
-                $conversations = $this->get('conversation_list', false) ? new Hm_Conversations($mailbox, get_special_folders($this, $form['imap_server_id'])) : false;
+                $conversations = $this->get('conversation_list', false) ? (new Hm_Conversations($mailbox, get_special_folders($this, $form['imap_server_id'])))->use_cache($this->cache, $form['imap_server_id']) : false;
                 $get_page = $conversations ? array($conversations, 'get_page') : array($mailbox, 'get_messages');
                 if (isset($this->request->get['screen_emails']) && hex2bin($form['folder']) == 'INBOX' && $this->module_is_supported("contacts")) {
                     $contacts = $this->get('contact_store');
@@ -1581,7 +1581,7 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                 }
                 $status['imap_'.$id.'_'.bin2hex($folder)] = $mailbox->get_folder_state(); // faster than get_folder_status; search already fetches folder state
                 if ($this->get('conversation_list', false) && !$expand_search) {
-                    $found = (new Hm_Conversations($mailbox, get_special_folders($this, $id)))->complete($folder, $found);
+                    $found = (new Hm_Conversations($mailbox, get_special_folders($this, $id)))->use_cache($this->cache, $id)->complete($folder, $found);
                 }
                 elseif ($this->get('conversation_list', false)) {
                     $found = link_conversations($found, array(), Hm_Conversations::LIST_LIMIT);
@@ -2352,6 +2352,19 @@ class Hm_Handler_conversation_list extends Hm_Handler_Module {
         }
         list(, $server_id, $folder) = explode('_', $path, 3);
         return ctype_xdigit($folder) && is_own_mail_folder(pack('H*', $folder), get_special_folders($this, $server_id));
+    }
+}
+
+/**
+ * Forget the cached conversations when messages are moved, deleted or sent
+ * @subpackage imap/handler
+ */
+class Hm_Handler_conversation_cache_changed extends Hm_Handler_Module {
+    public function process() {
+        if ($this->page === 'ajax_message_action' && !in_array($this->request->post['action_type'] ?? '', array('delete', 'archive', 'junk', 'restore'), true)) {
+            return;
+        }
+        Hm_Conversations::cache_changed($this->cache);
     }
 }
 

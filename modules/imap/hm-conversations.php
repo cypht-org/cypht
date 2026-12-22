@@ -29,12 +29,26 @@ class Hm_Conversations {
     /* seconds after which no other folder is searched, a folder is not searched when the slowest one so far would go beyond */
     const TIME_LIMIT = 5;
 
+    /* seconds the conversation of a message stays in the cache, for the changes made outside Cypht */
+    const CACHE_LIFETIME = 900;
+
+    /* messages kept in the cache for each folder */
+    const CACHE_SIZE = 2000;
+
+    /* fields of the other messages of a conversation kept in the cache */
+    const CACHE_FIELDS = array('uid', 'folder', 'message_id', 'references', 'in_reply_to', 'thread', 'google_thread_id', 'from', 'to', 'date', 'internal_date', 'attachments');
+
+    /* cache key of the time of the last move, deletion or sent message in Cypht */
+    const CACHE_CHANGED = 'conversations_changed';
+
     private $mailbox;
     private $specials;
     private $time_limit;
     private $deadline;
     private $slowest = 0;
     private $threads = array();
+    private $cache;
+    private $cache_id = '';
 
     /**
      * @param object $mailbox Hm_Mailbox
@@ -45,6 +59,27 @@ class Hm_Conversations {
         $this->mailbox = $mailbox;
         $this->specials = $specials;
         $this->time_limit = $time_limit;
+    }
+
+    /**
+     * Keep the conversation found for each listed message
+     * @param object $cache Hm_Cache
+     * @param string $server_id id of the account
+     * @return Hm_Conversations
+     */
+    public function use_cache($cache, $server_id) {
+        $this->cache = $cache;
+        $this->cache_id = $server_id;
+        return $this;
+    }
+
+    /**
+     * Forget the cached conversations after messages moved, were deleted or sent
+     * @param object $cache Hm_Cache
+     * @return void
+     */
+    public static function cache_changed($cache) {
+        $cache->set(self::CACHE_CHANGED, microtime(true), self::CACHE_LIFETIME);
     }
 
     /**
@@ -82,10 +117,18 @@ class Hm_Conversations {
             return $rows;
         }
         $uids = array_column($rows, 'uid');
-        $related = $this->mailbox->get_conversation_messages($folder, $uids, $uids);
-        if ($related === false) {
-            $all_mail = $this->get_all_mail_folder($rows);
-            $related = $this->find_related($folder, $rows, $all_mail ? array($all_mail) : $this->get_main_folders(), false);
+        list($related, $missing) = $this->cached_related($folder, $uids, $add_rows && !$this->get_threads($folder));
+        if ($missing) {
+            $searched = array_values(array_filter($rows, function ($row) use ($missing) {
+                return in_array((string) $row['uid'], $missing, true);
+            }));
+            $found = $this->mailbox->get_conversation_messages($folder, $missing, $uids);
+            if ($found === false) {
+                $all_mail = $this->get_all_mail_folder($rows);
+                $found = $this->find_related($folder, $searched, $all_mail ? array($all_mail) : $this->get_main_folders(), false);
+            }
+            $this->save_related($folder, $searched, $found);
+            $related = array_merge($related, $found);
         }
         if ($add_rows && !$this->get_threads($folder)) {
             $first = reset($rows);
@@ -135,6 +178,99 @@ class Hm_Conversations {
             }
         }
         return array_merge($messages, $this->find_related($folder, $messages, $folders, true));
+    }
+
+    private function cache_key($folder) {
+        return 'conversations_'.$this->cache_id.'_'.bin2hex($folder);
+    }
+
+    private function folder_validity($folder) {
+        if ($this->mailbox->server_type() !== 'IMAP' || !$this->mailbox->select_folder($folder)) {
+            return '';
+        }
+        return (string) (($this->mailbox->get_folder_state() ?: array())['uidvalidity'] ?? '');
+    }
+
+    /**
+     * Messages of the conversations already known for some messages of a folder.
+     * The list only shows what does not change in them, the ones of the folder
+     * are read again when they can be added to the list.
+     * @return array related messages, and the UIDs that are not in the cache
+     */
+    private function cached_related($folder, $uids, $fresh_folder) {
+        $uids = array_map('strval', $uids);
+        if (!$this->cache) {
+            return array(array(), $uids);
+        }
+        $entry = $this->cache->get($this->cache_key($folder), array());
+        if (!is_array($entry) || ($entry['validity'] ?? null) !== $this->folder_validity($folder)) {
+            $entry = array();
+        }
+        $oldest = max((float) $this->cache->get(self::CACHE_CHANGED, 0), microtime(true) - self::CACHE_LIFETIME);
+        $listed = array_flip($uids);
+        $related = array();
+        $reread = array();
+        $missing = array();
+        foreach ($uids as $uid) {
+            $known = $entry['uids'][$uid] ?? null;
+            if (!$known || $known['time'] <= $oldest || array_diff_key(array_flip($known['related']), $entry['messages'])) {
+                $missing[] = $uid;
+                continue;
+            }
+            foreach ($known['related'] as $id) {
+                $msg = $entry['messages'][$id];
+                $other = (string) $msg['uid'];
+                if ($msg['folder'] === $folder && isset($listed[$other])) {
+                    continue;
+                }
+                if ($msg['folder'] === $folder && $fresh_folder) {
+                    $reread[$other] = $other;
+                    continue;
+                }
+                $related[$id] = $msg;
+            }
+        }
+        $related = array_merge(array_values($related), $this->fetch($folder, array_values($reread), false));
+        return array($related, $missing);
+    }
+
+    private function save_related($folder, $rows, $found) {
+        if (!$this->cache) {
+            return;
+        }
+        $entry = $this->cache->get($this->cache_key($folder), array());
+        $validity = $this->folder_validity($folder);
+        if (!is_array($entry) || ($entry['validity'] ?? null) !== $validity) {
+            $entry = array('validity' => $validity, 'uids' => array(), 'messages' => array());
+        }
+        $now = microtime(true);
+        $rows = array_map(function ($row) use ($folder) {
+            return array_merge($row, array('folder' => $folder, 'listed' => true));
+        }, $rows);
+        foreach (group_conversations(array_merge($rows, $found)) as $group) {
+            foreach ($group as $key => $msg) {
+                if (empty($msg['listed'])) {
+                    continue;
+                }
+                $related = array();
+                foreach (array_diff_key($group, array($key => true)) as $other) {
+                    $id = $other['folder'].' '.$other['uid'];
+                    $entry['messages'][$id] = array_intersect_key($other, array_flip(self::CACHE_FIELDS));
+                    $related[] = $id;
+                }
+                $entry['uids'][(string) $msg['uid']] = array('time' => $now, 'related' => $related);
+            }
+        }
+        $oldest = $now - self::CACHE_LIFETIME;
+        $entry['uids'] = array_filter($entry['uids'], function ($known) use ($oldest) {
+            return $known['time'] > $oldest;
+        });
+        uasort($entry['uids'], function ($a, $b) {
+            return $b['time'] <=> $a['time'];
+        });
+        $entry['uids'] = array_slice($entry['uids'], 0, self::CACHE_SIZE, true);
+        $entry['messages'] = array_intersect_key($entry['messages'], array_flip(array_merge(array(), ...array_column($entry['uids'], 'related'))));
+        $this->cache->set($this->cache_key($folder), $entry, self::CACHE_LIFETIME);
     }
 
     private function get_threads($folder) {

@@ -276,6 +276,15 @@ add_handler('ajax_imap_folder_display', 'message_list_type', true, 'core');
 add_handler('ajax_imap_folder_display', 'imap_message_list_type', true);
 add_handler('ajax_imap_folder_display', 'imap_oauth2_token_check', true);
 add_handler('ajax_imap_folder_display', 'conversation_list', true);
+
+/* moves, deletions and sent messages change the conversations */
+add_handler('compose', 'conversation_cache_changed', true, 'imap', 'imap_save_sent', 'after');
+add_handler('ajax_imap_move_copy_action', 'conversation_cache_changed', true, 'imap', 'imap_process_move', 'after');
+add_handler('ajax_imap_delete_message', 'conversation_cache_changed', true, 'imap', 'imap_delete_message', 'after');
+add_handler('ajax_imap_archive_message', 'conversation_cache_changed', true, 'imap', 'imap_archive_message', 'after');
+add_handler('ajax_message_action', 'conversation_cache_changed', true, 'imap', 'imap_message_action', 'after');
+add_handler('ajax_imap_snooze', 'conversation_cache_changed', true, 'imap', 'imap_snooze_message', 'after');
+add_handler('ajax_imap_unsnooze', 'conversation_cache_changed', true, 'imap', 'imap_unsnooze_message', 'after');
 add_handler('ajax_imap_folder_display', 'imap_folder_page',  true);
 add_handler('ajax_imap_folder_display', 'save_imap_cache',  true);
 add_handler('ajax_imap_folder_display', 'close_session_early',  true, 'core');

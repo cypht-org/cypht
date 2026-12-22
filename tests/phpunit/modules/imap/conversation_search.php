@@ -28,8 +28,10 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
     private function mailbox($folders, $threads = false, $exposed = array()) {
         return new class($folders, $threads, $exposed) {
             public $searches = array();
+            public $fetched = array();
             public $page = array();
             public $delay = 0;
+            public $validity = '1';
             private $folders;
             private $threads;
             private $exposed;
@@ -54,7 +56,17 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
                 $this->page = $args;
                 return array(count($this->folders[$args[0]]), $this->get_message_list($args[0], array_slice(array_column($this->folders[$args[0]], 'uid'), $args[4], $args[5])));
             }
+            public function server_type() {
+                return 'IMAP';
+            }
+            public function select_folder($folder) {
+                return isset($this->folders[$folder]);
+            }
+            public function get_folder_state() {
+                return array('uidvalidity' => $this->validity);
+            }
             public function get_message_list($folder, $uids) {
+                $this->fetched[] = array($folder, array_values($uids));
                 return array_filter(array_column($this->folders[$folder], null, 'uid'), function ($uid) use ($uids) { return in_array($uid, $uids); }, ARRAY_FILTER_USE_KEY);
             }
             public function search($folder, $target, $terms, $sort = null, $reverse = null) {
@@ -71,6 +83,19 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
                     return array_intersect($values['HEADER REFERENCES'] ?? array(), explode(' ', $msg['message_id'].' '.$msg['references'])) ||
                         in_array($msg['google_thread_id'] ?? '', $values['X-GM-THRID'] ?? array(), true);
                 }), 'uid');
+            }
+        };
+    }
+
+    private function cache() {
+        return new class {
+            public $data = array();
+            public function get($key, $default = false) {
+                return $this->data[$key] ?? $default;
+            }
+            public function set($key, $val, $lifetime = 600) {
+                $this->data[$key] = $val;
+                return true;
             }
         };
     }
@@ -216,5 +241,93 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
         $this->assertSame(array('All 3'), $this->names($res[0]['conversation_related']));
         $this->assertSame(array('INBOX', 'All'), array_column($mailbox->searches, 0));
         $this->assertSame(array('OR', array(array('X-GM-THRID', '77'))), $mailbox->searches[0][2][0]);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_conversations_are_cached() {
+        $rows = array($this->message(9, 'c', 'a b'), $this->message(8, 'alone'));
+        $mailbox = $this->mailbox(array('INBOX' => array_merge($rows, array($this->message(7, 'd', 'a'))), 'Sent' => array($this->message(3, 'b', 'a'))), array());
+        $cache = $this->cache();
+        $complete = function ($rows) use ($mailbox, $cache) {
+            return (new Hm_Conversations($mailbox, $this->specials))->use_cache($cache, 'srv1')->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        };
+        $first = $complete($rows);
+        $searches = count($mailbox->searches);
+        $this->assertGreaterThan(0, $searches);
+
+        $mailbox->fetched = array();
+        $again = $complete($rows);
+        $this->assertSame($searches, count($mailbox->searches));
+        $this->assertSame($this->names($first[0]['conversation_related']), $this->names($again[0]['conversation_related']));
+        $this->assertSame(array('Sent 3'), $this->names($again[0]['conversation_related']));
+        $this->assertSame(array(), $mailbox->fetched);
+
+        $complete(array_merge($rows, array($this->message(7, 'd', 'a'))));
+        $this->assertSame(array('Sent'), array_unique(array_column(array_slice($mailbox->searches, $searches), 0)));
+        $searches = count($mailbox->searches);
+        $complete($rows);
+        $this->assertSame($searches, count($mailbox->searches));
+
+        Hm_Conversations::cache_changed($cache);
+        $complete($rows);
+        $this->assertGreaterThan($searches, count($mailbox->searches));
+        $searches = count($mailbox->searches);
+
+        $mailbox->validity = '2';
+        $complete($rows);
+        $this->assertGreaterThan($searches, count($mailbox->searches));
+
+        $other = $this->cache();
+        $complete = function ($rows) use ($mailbox, $other) {
+            return (new Hm_Conversations($mailbox, $this->specials))->use_cache($other, 'srv2')->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        };
+        $searches = count($mailbox->searches);
+        $complete($rows);
+        $this->assertGreaterThan($searches, count($mailbox->searches));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_cached_messages_of_the_folder_are_read_again() {
+        $rows = array($this->message(9, 'c', 'a b'), $this->message(8, 'alone'));
+        $mailbox = $this->mailbox(array('INBOX' => array_merge($rows, array($this->message(7, 'd', 'a'))), 'Sent' => array($this->message(3, 'b', 'a'))));
+        $cache = $this->cache();
+        $complete = function ($add_rows) use ($mailbox, $cache, $rows) {
+            return (new Hm_Conversations($mailbox, $this->specials))->use_cache($cache, 'srv1')->complete('INBOX', $this->in_folder($rows, 'INBOX'), $add_rows);
+        };
+        $complete(false);
+        $searches = count($mailbox->searches);
+        $mailbox->fetched = array();
+
+        $again = $complete(false);
+        $this->assertSame(array(), $mailbox->fetched);
+        $this->assertSame(array(9, 8), array_column($again, 'uid'));
+
+        $added = $complete(true);
+        $this->assertSame($searches, count($mailbox->searches));
+        $this->assertSame(array(array('INBOX', array('7'))), $mailbox->fetched);
+        $this->assertSame(array(9, 8, 7), array_column($added, 'uid'));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_cache_entries_expire() {
+        $rows = array($this->message(9, 'c', 'a b'));
+        $mailbox = $this->mailbox(array('INBOX' => $rows, 'Sent' => array($this->message(3, 'b', 'a'))), array());
+        $cache = $this->cache();
+        $conversations = (new Hm_Conversations($mailbox, $this->specials))->use_cache($cache, 'srv1');
+        $conversations->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $key = array_key_first(array_filter($cache->data, 'is_array'));
+        $cache->data[$key]['uids']['9']['time'] -= Hm_Conversations::CACHE_LIFETIME + 1;
+        $searches = count($mailbox->searches);
+        $conversations->complete('INBOX', $this->in_folder($rows, 'INBOX'));
+        $this->assertGreaterThan($searches, count($mailbox->searches));
     }
 }
