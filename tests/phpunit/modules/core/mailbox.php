@@ -426,12 +426,10 @@ class Hm_Test_Mailbox extends TestCase {
         
         $mock_imap->method('is_supported')->with('SORT')->willReturn(false);
         
-        $mock_imap->method('search')
-            ->with('ALL', false, [], [], true, false)
-            ->willReturn([3, 1, 2]);
+        $mock_imap->expects($this->never())->method('search');
 
         $mock_imap->method('sort_by_fetch')
-            ->with('date', false, 'ALL', '3,1,2')
+            ->with('date', false, 'UNDELETED')
             ->willReturn([1, 2, 3]);
         
         $mailbox = $this->createMailboxWithMockConnection('imap', $mock_imap);

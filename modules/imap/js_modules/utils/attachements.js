@@ -1,5 +1,5 @@
 function handleAttachementDownload() {
-    $('.download_link a').on("click", async function(e) {
+    $('.download_link a').off("click").on("click", async function(e) {
         e.preventDefault();
         const loaderInstance = showLoaderToast("Downloading attachment...");
         const href = $(this).data('src');

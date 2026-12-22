@@ -194,6 +194,45 @@ class Hm_IMAP_Parser extends Hm_IMAP_Base {
     }
 
     /**
+     * parse an untagged THREAD response
+     * @param string $data nested lists of UIDs
+     * @param bool $split separate the messages that only share a missing parent, as
+     *                    the REFERENCES algorithm also groups messages by subject
+     * @return array lists of UIDs, without the messages that are alone
+     */
+    protected function parse_thread_response($data, $split=false) {
+        $threads = array();
+        $thread = array();
+        $depth = 0;
+        $top = 1;
+        preg_match_all('/\d+|[()]/', $data, $tokens);
+        foreach ($tokens[0] as $token) {
+            if ($token == '(') {
+                $depth++;
+                if ($split && $depth == 2 && !$thread) {
+                    $top = 2;
+                }
+            }
+            elseif ($token == ')') {
+                $depth--;
+                if ($depth < $top) {
+                    if (count($thread) > 1) {
+                        $threads[] = $thread;
+                    }
+                    $thread = array();
+                }
+                if ($depth == 0) {
+                    $top = 1;
+                }
+            }
+            else {
+                $thread[] = $token;
+            }
+        }
+        return $threads;
+    }
+
+    /**
      * parse untagged ESEARCH/ESORT responses
      * @param array $vals low level parsed IMAP response segment
      * @return array list of ESEARCH response values

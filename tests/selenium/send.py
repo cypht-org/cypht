@@ -4,6 +4,7 @@ from creds import RECIP
 from runner import test_runner
 from selenium.common.exceptions import TimeoutException
 from selenium.common.exceptions import NoSuchElementException
+from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 
@@ -35,20 +36,28 @@ class SendTest(WebTest):
             self.driver.execute_script("arguments[0].removeAttribute('disabled')", send_button)
         self.driver.execute_script("arguments[0].scrollIntoView({behavior: 'instant'})", send_button)
         WebDriverWait(self.driver, 60).until(EC.element_to_be_clickable(send_button))
+        # The flag disappears with the old page, so only messages of the reloaded page are read
+        self.driver.execute_script("window.composePageBeforeSend = true")
         send_button.click()
-        self.wait_with_folder_list()
-        self.wait_on_class('sys_messages')
-        sys_messages_element = self.by_class('sys_messages')
-        sys_messages = sys_messages_element.text
         expected_messages = [
             'You need at least one configured SMTP server to send outbound messages',
             'Please create a profile for saving sent messages',
             'Please create a profile for saving sent messages option',
             'Message Sent'
         ]
-        # Check if any of the expected messages is present
-        message_found = any(msg in sys_messages for msg in expected_messages)
-        assert message_found, f"Unexpected system message: {sys_messages}"
+
+        def expected_message_shown(driver):
+            sys_messages = driver.execute_script('''
+                if (window.composePageBeforeSend) return '';
+                const el = document.querySelector('.sys_messages');
+                return el ? el.innerText : '';
+            ''')
+            if sys_messages:
+                print(f" - system message: {sys_messages}")
+            return any(msg in sys_messages for msg in expected_messages)
+
+        WebDriverWait(self.driver, 60, ignored_exceptions=[WebDriverException]).until(
+            expected_message_shown, 'No expected system message after sending')
 
     def view_message_list(self):
         self.load()

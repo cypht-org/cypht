@@ -284,6 +284,7 @@ class Hm_Functions {
     public static function c_init() { return self::$curl_fail ? false : true; }
     public static function c_setopt() { return true; }
     public static function c_status() { return 200; }
+    public static function c_redirect_url() { return false; }
     public static function c_exec() { return self::$exec_res; }
     public static function function_exists($func) {
         if ((float) mb_substr(phpversion(), 0, 3) < 8.1) {

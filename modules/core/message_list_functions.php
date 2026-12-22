@@ -208,10 +208,13 @@ function human_readable_interval($date_str) {
  * @param string $style message list style (news or email)
  * @param object $output_mod Hm_Output_Module
  * @param string $row_class optional table row css class
+ * @param string $msgId optional Message-ID
+ * @param string $inReplyTo optional In-Reply-To
+ * @param array $data optional data attributes
  * @return array
  */
 if (!hm_exists('message_list_row')) {
-function message_list_row($values, $id, $style, $output_mod, $row_class='', $msgId = '', $inReplyTo = '') {
+function message_list_row($values, $id, $style, $output_mod, $row_class='', $msgId = '', $inReplyTo = '', $data = array()) {
     $res = '<tr class="'.$output_mod->html_safe($id);
     if ($row_class) {
         $res .= ' '.$output_mod->html_safe($row_class);
@@ -221,6 +224,9 @@ function message_list_row($values, $id, $style, $output_mod, $row_class='', $msg
     }
     if (!empty($inReplyTo)) {
         $res .= '" data-in-reply-to="'.$output_mod->html_safe($inReplyTo);
+    }
+    foreach ($data as $name => $value) {
+        $res .= '" data-'.$name.'="'.$output_mod->html_safe($value);
     }
     $data_uid = "";
     if ($uids = explode("_", $id)) {
@@ -352,7 +358,7 @@ function subject_callback($vals, $style, $output_mod) {
         return sprintf('<div class="subject"><div class="%s" title="%s">%s %s <a%s href="%s">%s</a><p class="fw-light">%s</p></div></div>', $output_mod->html_safe(implode(' ', $vals[2])), $subject, $icon_type_msg, $img, $data_src_attr, $link_href, $hl_subject, $preview_msg);
     }
 
-    if ($output_mod->get('is_mobile')) {
+    if ($output_mod->get('is_mobile') && !$output_mod->get('conversation_list')) {
         return sprintf('<td class="subject"><div class="%s"> %s <a title="%s" href="%s">%s</a></div></td>', $output_mod->html_safe(implode(' ', $vals[2])), $icon_type_msg, $subject, $safe_url, $hl_subject);
     }
     return sprintf('<td class="subject"><div class="%s"> %s <a title="%s"%s href="%s">%s</a><p class="fw-light">%s</p></div></td>', $output_mod->html_safe(implode(' ', $vals[2])), $icon_type_msg, $subject, $data_src_attr, $link_href, $hl_subject, $preview_msg);
@@ -634,6 +640,31 @@ function list_controls($refresh_link, $config_link, $source_link = false, $searc
                     $refresh_link . $source_link . $config_link .
                 '</div>' .
            '</div>';
+}}
+
+/**
+ * Build a message list title where each part is a link
+ * @subpackage core/functions
+ * @param object $output_mod Hm_Output_Module
+ * @param array $params optional URL parameters of the last link
+ * @return string empty if the list has no linked title
+ */
+if (!hm_exists('mailbox_list_breadcrumb')) {
+function mailbox_list_breadcrumb($output_mod, $params = array()) {
+    $links = $output_mod->get('mailbox_list_links', array());
+    $last = count($links) - 1;
+    $res = array();
+    foreach (array_values($links) as $index => $link) {
+        $url_params = array('list_path' => $output_mod->html_safe($link['path']));
+        if ($index === $last) {
+            $url_params = array_merge($url_params, $params);
+        }
+        $account = !empty($link['account']) ? ' title="'.$output_mod->html_safe($link['account']).'"' : '';
+        $type = !empty($link['type']) ? '<span class="mailbox_type"'.$account.'>'.$output_mod->html_safe($link['type']).'</span>' : '';
+        $res[] = '<a href="'.$output_mod->build_page_url('message_list', $url_params, true).'"'.$account.'>'.
+            $output_mod->html_safe($output_mod->trans($link['label'])).'</a>'.$type;
+    }
+    return implode('<i class="bi bi-chevron-right path_delim"></i>', $res);
 }}
 
 /**

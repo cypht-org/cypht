@@ -805,6 +805,7 @@ class Hm_Handler_process_compose_form_submit extends Hm_Handler_Module {
 
         /* build message */
         $mime = new Hm_MIME_Msg($to, $subject, $body, $from, $body_type, $cc, $bcc, $in_reply_to, $from_name, $reply_to, $delivery_receipt);
+        $mime->set_references($this->request->post['compose_references'] ?? '');
 
         /* add attachments */
         $mime->add_attachments($uploaded_files);
@@ -1130,9 +1131,11 @@ class Hm_Output_compose_form_content extends Hm_Output_Module {
         $smtp_id = false;
         $draft_id = $this->get('compose_draft_id', 0);
 
+        $references = '';
         if (!empty($reply)) {
             list($to, $cc, $subject, $body, $in_reply_to) = format_reply_fields(
                 $reply['msg_text'], $reply['msg_headers'], $reply['msg_struct'], $html, $this, $reply_type);
+            $references = reply_references($reply['msg_headers'], $reply_type);
 
             $recip = get_primary_recipient($this->get('compose_profiles', array()), $reply['msg_headers'],
                 $this->get('smtp_servers', array()));
@@ -1218,6 +1221,7 @@ class Hm_Output_compose_form_content extends Hm_Output_Module {
                 '<input type="hidden" class="compose_draft_id" name="draft_id" value="'.$this->html_safe($draft_id).'" />'.
                 '<input type="hidden" class="saving_draft" value="0" />'.
                 '<input type="hidden" class="compose_in_reply_to" name="compose_in_reply_to" value="'.$this->html_safe($in_reply_to).'" />'.
+                '<input type="hidden" name="compose_references" value="'.$this->html_safe($references).'" />'.
 
                 '<div class="to_outer">'.
                     '<div class="mb-3 position-relative compose_container p-1 w-100 form-control">'.

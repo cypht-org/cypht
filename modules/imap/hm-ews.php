@@ -30,6 +30,7 @@ class Hm_EWS {
     protected $ews;
     protected $api;
     protected $authed = false;
+    protected $conversationIds = [];
 
     // Extended property tags and their values defined in MS-OXOFLAG, MS-OXPROPS, MS-OXOMSG, MS-OXCMSG specs
     const PID_TAG_FLAG_STATUS = 0x1090;
@@ -39,6 +40,9 @@ class Hm_EWS {
     const PID_TAG_MESSAGE_FLAGS = 0x0E07;
     const PID_TAG_MESSAGE_READ = 0x00000001;
     const PID_TAG_MESSAGE_DRAFT = 0x00000008;
+
+    // Part number of an attachment read from the item instead of its MIME content, followed by its position
+    const ATTACHMENT_PART = '0.0.';
 
     public function connect(array $config) {
         try {
@@ -348,15 +352,16 @@ class Hm_EWS {
      * searching in specific fields (e.g. advanced search) or Restrictions list when requesting
      * filtering by extended properties as answered or unanswered emails.
      */
-    public function search($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders) {
+    private function list_folder_id($folder) {
         $lower_folder = strtolower($folder);
         if ($this->is_distinguished_folder($lower_folder)) {
-            $folderObj = new Type\DistinguishedFolderIdType($lower_folder);
-        } elseif (ctype_xdigit($folder)) {
-            $folderObj = new Type\FolderIdType(hex2bin($folder));
-        } else {
-            $folderObj = new Type\FolderIdType($folder);
+            return new Type\DistinguishedFolderIdType($lower_folder);
         }
+        return new Type\FolderIdType(ctype_xdigit($folder) ? hex2bin($folder) : $folder);
+    }
+
+    public function search($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $trusted_senders) {
+        $folderObj = $this->list_folder_id($folder);
 
         $request = array(
             'Traversal' => 'Shallow',
@@ -556,6 +561,45 @@ class Hm_EWS {
         return [$total, $this->get_message_list($itemIds, $include_preview)];
     }
 
+    /**
+     * Get a page of conversations with their messages of the folder, sorted by
+     * their last message, when the whole folder is listed
+     * @param int $max messages per conversation
+     * @return array|false number of conversations and the messages, or false when not available
+     */
+    public function get_conversation_page($folder, $sort, $reverse, $flag_filter, $offset, $limit, $keyword, $max) {
+        if ($flag_filter !== 'ALL' || $keyword || ! in_array($sort, ['ARRIVAL', 'DATE'], true)) {
+            return false;
+        }
+        try {
+            $result = $this->ews->FindConversation(Type::buildFromArray([
+                'IndexedPageItemView' => ['MaxEntriesReturned' => $limit, 'Offset' => $offset, 'BasePoint' => 'Beginning'],
+                'SortOrder' => ['FieldOrder' => [
+                    'Order' => $reverse ? 'Descending' : 'Ascending',
+                    'FieldURI' => ['FieldURI' => 'conversation:LastDeliveryTime'],
+                ]],
+                'ParentFolderId' => $this->list_folder_id($folder)->toArray(true),
+            ]));
+        } catch (\Exception $e) {
+            Hm_Debug::add('EWS conversation page: ' . $e->getMessage());
+            return false;
+        }
+        $conversations = $result->getConversations() ?: [];
+        $itemIds = [];
+        foreach (is_array($conversations) ? $conversations : [$conversations] as $conversation) {
+            $ids = $conversation->getItemIds();
+            $ids = is_object($ids) && method_exists($ids, 'getItemId') ? $ids->getItemId() : $ids;
+            foreach (array_slice(is_array($ids) ? $ids : array_filter([$ids]), 0, $max) as $id) {
+                $itemIds[] = bin2hex($id->getId());
+                if ($conversation->getConversationId()) {
+                    $this->conversationIds[bin2hex($id->getId())] = $conversation->getConversationId()->getId();
+                }
+            }
+        }
+        $messages = $this->get_message_list($itemIds);
+        return [(int) $result->getTotalConversationsInView(), array_replace(array_intersect_key(array_flip($itemIds), $messages), $messages)];
+    }
+
     public function get_message_list($itemIds, $include_preview = false) {
 
         if (empty($itemIds)) {
@@ -607,6 +651,104 @@ class Hm_EWS {
     }
 
     /**
+     * Get the messages of the conversations some messages belong to, except the deleted and junk ones
+     * @param array $itemIds message ids
+     * @param string $folder folder of the messages
+     * @param array $skip message ids to leave out
+     * @param bool $names false to leave out the folder_name key, it costs a request per folder
+     * @return array list of messages with folder and folder_name keys
+     */
+    public function get_conversation($itemIds, $folder, $skip = [], $names = true) {
+        try {
+            $conversationIds = array_intersect_key($this->conversationIds, array_flip($itemIds));
+            if (count($conversationIds) < count(array_unique($itemIds))) {
+                $conversationIds = [];
+                $items = $this->ews->GetItem(Type::buildFromArray([
+                    'ItemShape' => [
+                        'BaseShape' => 'IdOnly',
+                        'AdditionalProperties' => [
+                            'FieldURI' => [['FieldURI' => 'item:ConversationId']],
+                        ],
+                    ],
+                    'ItemIds' => ['ItemId' => array_map(function($id) {
+                        return ['Id' => hex2bin($id)];
+                    }, array_values($itemIds))],
+                ]));
+                foreach (is_array($items) ? $items : [$items] as $item) {
+                    if ($item->getConversationId()) {
+                        $conversationIds[] = $item->getConversationId()->getId();
+                    }
+                }
+            }
+            $conversations = [];
+            foreach (array_unique($conversationIds) as $conversationId) {
+                $conversations[] = ['ConversationId' => ['Id' => $conversationId]];
+            }
+            if (! $conversations) {
+                return [];
+            }
+            $response = $this->ews->GetConversationItems(Type::buildFromArray([
+                'ItemShape' => [
+                    'BaseShape' => 'IdOnly',
+                    'AdditionalProperties' => [
+                        'FieldURI' => [['FieldURI' => 'item:ParentFolderId'], ['FieldURI' => 'item:ConversationId']],
+                    ],
+                ],
+                'FoldersToIgnore' => [
+                    'DistinguishedFolderId' => [
+                        ['Id' => DistinguishedFolderIdNameType::DELETED],
+                        ['Id' => DistinguishedFolderIdNameType::JUNKEMAIL],
+                    ],
+                ],
+                'MaxItemsToReturn' => 50,
+                'SortOrder' => 'TreeOrderDescending',
+                'Conversations' => [
+                    'Conversation' => array_values($conversations),
+                ],
+            ]));
+        } catch (\Exception $e) {
+            Hm_Debug::add('EWS conversation: ' . $e->getMessage());
+            return [];
+        }
+        $folders = [];
+        foreach ($this->collect_items($response) as $found) {
+            $folders[bin2hex($found->getItemId()->getId())] = $found->getParentFolderId()->getId();
+        }
+        $current = array_intersect_key($folders, array_flip($itemIds));
+        $currentFolder = reset($current) ?: null;
+        $folders = array_diff_key($folders, array_flip($skip));
+        if (! $skip && ! array_intersect_key($folders, array_flip($itemIds))) {
+            return [];
+        }
+        $folderNames = [];
+        $messages = [];
+        foreach ($this->get_message_list(array_keys($folders), true) as $uid => $msg) {
+            $id = $folders[$uid] ?? $currentFolder;
+            $msg['folder'] = $id === $currentFolder ? $folder : $id;
+            if ($names) {
+                $folderNames[$id] = $folderNames[$id] ?? ($this->get_folder_status($id, false)['name'] ?? $id);
+                $msg['folder_name'] = $folderNames[$id];
+            }
+            $messages[] = $msg;
+        }
+        return $messages;
+    }
+
+    protected function collect_items($data) {
+        if ($data instanceof Type\MessageType || $data instanceof Type\CalendarItemType) {
+            return [$data];
+        }
+        if ($data instanceof Type) {
+            $data = $data->getNonNullItems();
+        }
+        $items = [];
+        foreach (is_array($data) ? $data : [] as $value) {
+            $items = array_merge($items, $this->collect_items($value));
+        }
+        return $items;
+    }
+
+    /**
      * Extract message properties based on EWS item type
      */
     protected function getMessageProperties($message, $uid, $flags, $include_preview = false) {
@@ -648,15 +790,48 @@ class Hm_EWS {
 
         $this->extractInternetHeaders($message, $msg);
         $cset = '';
-        if (mb_stristr($msg['content-type'], 'charset=')) {
+        if (mb_stristr((string) $msg['content-type'], 'charset=')) {
             if (preg_match("/charset\=([^\s;]+)/", $msg['content-type'], $matches)) {
                 $cset = trim(mb_strtolower(str_replace(array('"', "'"), '', $matches[1])));
             }
         }
         $msg['charset'] = $cset;
-        $msg['preview_msg'] = $include_preview ? strip_tags($message->getBody()) : "";
+        $msg['preview_msg'] = $include_preview ? $this->getPreview($message) : "";
+        if ($attachments = $this->getAttachmentList($message)) {
+            $msg['attachments'] = $attachments;
+        }
 
         return $msg;
+    }
+
+    protected function getPreview($message) {
+        $body = preg_replace('#<(style|script|head|title)\b.*?</\1>|<!--.*?-->#is', ' ', (string) $message->getBody());
+        $text = html_entity_decode(strip_tags(preg_replace('#<(br|/p|/div|/tr|/li)\b[^>]*>#i', ' $0', $body)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        return trim(preg_replace('/\s+/u', ' ', $text));
+    }
+
+    /**
+     * Files attached to a message, except the images displayed in the text
+     * @return array list of attachments with part, name, size and type
+     */
+    protected function getAttachmentList($message) {
+        $res = [];
+        foreach ($this->getFileAttachments($message) as $index => $file) {
+            if (! $file->getIsInline()) {
+                $res[] = [
+                    'part' => self::ATTACHMENT_PART . ($index + 1),
+                    'name' => (string) $file->getName(),
+                    'size' => get_imap_size(['size' => (int) $file->getSize()]),
+                    'type' => mb_strtolower(explode('/', (string) $file->getContentType())[0]),
+                ];
+            }
+        }
+        return $res;
+    }
+
+    protected function getFileAttachments($message) {
+        $attachments = $message->getAttachments();
+        return $attachments instanceof Type\NonEmptyArrayOfAttachmentsType ? array_values($attachments->getFileAttachment() ?: []) : [];
     }
 
     /**
@@ -691,7 +866,9 @@ class Hm_EWS {
             'subject' => $message->getSubject() ?: '',
             'content-type' => null,
             'references' => $message->getReferences() ?: null,
+            'in_reply_to' => $message->getInReplyTo() ?: null,
             'message_id' => $message->getInternetMessageId() ?: null,
+            'thread' => $message->getConversationId() ? $message->getConversationId()->getId() : null,
         ];
     }
 
@@ -732,6 +909,7 @@ class Hm_EWS {
             'subject' => $message->getSubject() ?: '',
             'content-type' => null,
             'references' => $message->getReferences() ?: null,
+            'in_reply_to' => $message->getInReplyTo() ?: null,
             'message_id' => $message->getInternetMessageId() ?: null,
         ];
 
@@ -752,6 +930,7 @@ class Hm_EWS {
                     'x-auto-bcc' => 'x_auto_bcc',
                     'message-id' => 'message_id',
                     'references' => 'references',
+                    'in-reply-to' => 'in_reply_to',
                     'x-snoozed' => 'x_snoozed',
                     'x-schedule' => 'x_schedule',
                     'x-profile-id' => 'x_profile_id',
@@ -957,6 +1136,9 @@ class Hm_EWS {
             // imap handler modules strip this prefix
             $part = '0.' . $part;
         }
+        if (strpos((string) $part, self::ATTACHMENT_PART) === 0) {
+            return $this->stream_attachment($itemId, (int) substr($part, strlen(self::ATTACHMENT_PART)) - 1, $start_cb);
+        }
         list($msg_struct, $part_struct, $msg_text, $part) = $this->get_structured_message($itemId, $part, false);
         $charset = '';
         if (! empty($part_struct['attributes']['charset'])) {
@@ -975,6 +1157,23 @@ class Hm_EWS {
                 echo $stream->read(1024);
             }
         }
+    }
+
+    protected function stream_attachment($itemId, $index, $start_cb) {
+        $item = $this->ews->GetItem(Type::buildFromArray([
+            'ItemShape' => [
+                'BaseShape' => 'IdOnly',
+                'AdditionalProperties' => ['FieldURI' => [['FieldURI' => 'item:Attachments']]],
+            ],
+            'ItemIds' => ['ItemId' => ['Id' => hex2bin($itemId)]],
+        ]));
+        $file = $this->getFileAttachments($item)[$index] ?? null;
+        if (! $file) {
+            return;
+        }
+        $content = $this->api->getAttachment($file->getAttachmentId())->getContent();
+        $start_cb($file->getContentType() ?: 'application/octet-stream', $file->getName());
+        echo $content;
     }
 
     public function get_structured_message($itemId, $part, $text_only, $enable_amp_email = false) {

@@ -159,6 +159,14 @@
     <testsuite name="modules_imap_shared_folders">
       <file>./modules/imap/shared_folders.php</file>
     </testsuite>
+    <testsuite name="modules_imap_conversation">
+      <file>./modules/imap/conversation.php</file>
+      <file>./modules/imap/conversation_view.php</file>
+      <file>./modules/imap/conversation_list.php</file>
+      <file>./modules/imap/conversation_accounts.php</file>
+      <file>./modules/imap/conversation_imap.php</file>
+      <file>./modules/imap/conversation_search.php</file>
+    </testsuite>
     <testsuite name="modules_core">
       <file>./modules/core/modules.php</file>
       <file>./modules/core/functions.php</file>
@@ -188,6 +196,7 @@
     </testsuite>
     <testsuite name="modules_smtp">
       <file>./modules/smtp/handler_modules.php</file>
+      <file>./modules/smtp/mime_message.php</file>
     </testsuite>
     <testsuite name="modules_brute_force">
       <file>./modules/brute_force/handler_modules.php</file>

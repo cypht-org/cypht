@@ -43,6 +43,7 @@ add_handler('settings', 'process_simple_msg_parts', true, 'imap', 'date', 'after
 add_handler('settings', 'process_pagination_links', true, 'imap', 'date', 'after');
 add_handler('settings', 'process_enable_simple_download_options', true, 'imap', 'date', 'after');
 add_handler('settings', 'process_unread_on_open', true, 'imap', 'date', 'after');
+add_handler('settings', 'process_conversation_view_setting', true, 'imap', 'process_unread_on_open', 'after');
 add_handler('settings', 'process_imap_per_page_setting', true, 'imap', 'date', 'after');
 add_handler('settings', 'process_enable_snooze_setting', true, 'imap', 'date', 'after');
 add_handler('settings', 'process_max_google_contacts_number', true, 'imap', 'date', 'after');
@@ -63,6 +64,7 @@ add_output('settings', 'imap_msg_icons_setting', true, 'imap', 'msg_list_icons_s
 add_output('settings', 'imap_simple_msg_parts', true, 'imap', 'imap_msg_icons_setting', 'after');
 add_output('settings', 'imap_pagination_links', true, 'imap', 'imap_msg_icons_setting', 'after');
 add_output('settings', 'imap_unread_on_open', true, 'imap', 'imap_msg_icons_setting', 'after');
+add_output('settings', 'imap_conversation_view_setting', true, 'imap', 'imap_unread_on_open', 'after');
 add_output('settings', 'imap_per_page_setting', true, 'imap', 'imap_pagination_links', 'after');
 add_output('settings', 'setting_enable_snooze', true, 'imap', 'imap_per_page_setting', 'after');
 add_output('settings', 'enable_simple_download_options', true, 'imap', 'imap_per_page_setting', 'after');
@@ -89,7 +91,9 @@ add_handler('search', 'imap_message_list_type', true, 'imap', 'message_list_type
 
 /* message list pages */
 add_handler('message_list', 'imap_message_list_type', true, 'imap', 'message_list_type', 'after');
+add_handler('message_list', 'conversation_list', true, 'imap', 'message_list_type', 'after');
 add_output('message_list', 'imap_custom_controls', true, 'imap', 'message_list_heading', 'before');
+add_output('message_list', 'conversation_list_toggle', true, 'imap', 'message_list_heading', 'before');
 add_output('message_list', 'move_copy_controls', true, 'imap', 'message_list_heading', 'before');
 add_output('message_list', 'snooze_msg_control', true, 'imap', 'imap_custom_controls', 'after');
 
@@ -155,6 +159,7 @@ add_handler('ajax_imap_message_content', 'load_imap_servers_from_config',  true)
 add_handler('ajax_imap_message_content', 'imap_bust_cache',  true);
 add_handler('ajax_imap_message_content', 'imap_oauth2_token_check', true);
 add_handler('ajax_imap_message_content', 'imap_message_content',  true);
+add_handler('ajax_imap_message_content', 'imap_message_conversation',  true);
 add_handler('ajax_imap_message_content', 'save_imap_cache',  true);
 add_handler('ajax_imap_message_content', 'save_imap_servers',  true);
 add_handler('ajax_imap_message_content', 'close_session_early',  true, 'core');
@@ -162,6 +167,21 @@ add_output('ajax_imap_message_content', 'filter_message_headers', true);
 add_output('ajax_imap_message_content', 'filter_message_body', true);
 add_output('ajax_imap_message_content', 'filter_message_headers_end', true);
 add_output('ajax_imap_message_content', 'filter_message_struct', true);
+add_output('ajax_imap_message_content', 'filter_message_conversation', true);
+
+/* rest of the conversation of a message */
+setup_base_ajax_page('ajax_imap_message_conversation', 'core');
+add_handler('ajax_imap_message_conversation', 'load_imap_servers_from_config',  true);
+add_handler('ajax_imap_message_conversation', 'imap_oauth2_token_check', true);
+add_handler('ajax_imap_message_conversation', 'close_session_early',  true, 'core');
+add_handler('ajax_imap_message_conversation', 'imap_message_conversation',  true);
+add_handler('ajax_imap_message_conversation', 'save_imap_cache',  true);
+add_output('ajax_imap_message_conversation', 'filter_message_conversation', true);
+
+/* show the messages or the conversations of a list */
+setup_base_ajax_page('ajax_conversation_list_mode', 'core');
+add_handler('ajax_conversation_list_mode', 'process_conversation_list_mode',  true);
+add_handler('ajax_conversation_list_mode', 'save_user_data',  true, 'core');
 
 /* ajax combined/all/flagged/unread/sent message list pages */
 setup_base_ajax_page('ajax_imap_message_list', 'core');
@@ -170,6 +190,7 @@ add_handler('ajax_imap_message_list', 'imap_message_list_type', true);
 add_handler('ajax_imap_message_list', 'load_imap_servers_from_config',  true);
 add_handler('ajax_imap_message_list', 'imap_oauth2_token_check', true);
 add_handler('ajax_imap_message_list', 'close_session_early',  true, 'core');
+add_handler('ajax_imap_message_list', 'conversation_list', true);
 add_handler('ajax_imap_message_list', 'imap_message_list',  true);
 add_handler('ajax_imap_message_list', 'save_imap_cache',  true);
 add_output('ajax_imap_message_list', 'filter_data', true);
@@ -254,6 +275,16 @@ add_handler('ajax_imap_folder_display', 'load_imap_servers_from_config',  true);
 add_handler('ajax_imap_folder_display', 'message_list_type', true, 'core');
 add_handler('ajax_imap_folder_display', 'imap_message_list_type', true);
 add_handler('ajax_imap_folder_display', 'imap_oauth2_token_check', true);
+add_handler('ajax_imap_folder_display', 'conversation_list', true);
+
+/* moves, deletions and sent messages change the conversations */
+add_handler('compose', 'conversation_cache_changed', true, 'imap', 'imap_save_sent', 'after');
+add_handler('ajax_imap_move_copy_action', 'conversation_cache_changed', true, 'imap', 'imap_process_move', 'after');
+add_handler('ajax_imap_delete_message', 'conversation_cache_changed', true, 'imap', 'imap_delete_message', 'after');
+add_handler('ajax_imap_archive_message', 'conversation_cache_changed', true, 'imap', 'imap_archive_message', 'after');
+add_handler('ajax_message_action', 'conversation_cache_changed', true, 'imap', 'imap_message_action', 'after');
+add_handler('ajax_imap_snooze', 'conversation_cache_changed', true, 'imap', 'imap_snooze_message', 'after');
+add_handler('ajax_imap_unsnooze', 'conversation_cache_changed', true, 'imap', 'imap_unsnooze_message', 'after');
 add_handler('ajax_imap_folder_display', 'imap_folder_page',  true);
 add_handler('ajax_imap_folder_display', 'save_imap_cache',  true);
 add_handler('ajax_imap_folder_display', 'close_session_early',  true, 'core');
@@ -317,6 +348,8 @@ return array(
         'ajax_imap_archive_message',
         'ajax_imap_flag_message',
         'ajax_imap_update_combined_source',
+        'ajax_imap_message_conversation',
+        'ajax_conversation_list_mode',
         'ajax_imap_mark_as_read',
         'ajax_imap_move_copy_action',
         'ajax_imap_folder_status',
@@ -343,6 +376,9 @@ return array(
         'imap_server_id' => array(FILTER_UNSAFE_RAW, false),
         'mailbox_name' => FILTER_SANITIZE_FULL_SPECIAL_CHARS,
         'filter_headers' => array(FILTER_UNSAFE_RAW, false),
+        'conversation_display' => array(FILTER_UNSAFE_RAW, false),
+        'conversations_pending' => array(FILTER_VALIDATE_BOOLEAN, false),
+        'conversation_list_mode' => array(FILTER_VALIDATE_BOOLEAN, false),
         'msg_headers_end' => array(FILTER_UNSAFE_RAW, false),
         'combined_inbox_server_ids' => array(FILTER_UNSAFE_RAW, false),
         'imap_delete_error' => array(FILTER_VALIDATE_BOOLEAN, false),
@@ -381,6 +417,8 @@ return array(
         'simple_msg_parts' => FILTER_VALIDATE_BOOLEAN,
         'pagination_links' => FILTER_VALIDATE_BOOLEAN,
         'unread_on_open' => FILTER_VALIDATE_BOOLEAN,
+        'conversation_view' => FILTER_VALIDATE_BOOLEAN,
+        'imap_conversation' => FILTER_VALIDATE_BOOLEAN,
         'imap_allow_images' => FILTER_VALIDATE_BOOLEAN,
         'imap_delete' => FILTER_UNSAFE_RAW,
         'imap_connect' => FILTER_UNSAFE_RAW,

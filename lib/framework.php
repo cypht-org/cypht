@@ -165,6 +165,13 @@ if (!class_exists('Hm_Functions')) {
         }
 
         /**
+         * @param resource $handle
+         */
+        public static function c_redirect_url($ch) {
+            return curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+        }
+
+        /**
          * @param string $func
          */
         public static function function_exists($func) {
