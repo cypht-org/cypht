@@ -159,6 +159,9 @@
     <testsuite name="modules_imap_shared_folders">
       <file>./modules/imap/shared_folders.php</file>
     </testsuite>
+    <testsuite name="modules_imap_ews">
+      <file>./modules/imap/ews.php</file>
+    </testsuite>
     <testsuite name="modules_core">
       <file>./modules/core/modules.php</file>
       <file>./modules/core/functions.php</file>

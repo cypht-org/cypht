@@ -492,7 +492,7 @@ class Hm_EWS {
                 // noop
         }
         if ($qs && empty($request['Restriction'])) {
-            $request['QueryString'] = implode(' AND ', $qs);
+            $request['QueryString'] = ['_value' => implode(' AND ', $qs)];
         } elseif ($keyword && ! empty($request['Restriction'])) {
             $restriction = ['And' => $request['Restriction']];
             $restriction['And']['Or'] = [
