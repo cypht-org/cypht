@@ -30,6 +30,7 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
             public $searches = array();
             public $fetched = array();
             public $page = array();
+            public $pages = array();
             public $delay = 0;
             public $validity = '1';
             public $conversation_page = false;
@@ -55,6 +56,7 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
             }
             public function get_messages(...$args) {
                 $this->page = $args;
+                $this->pages[] = array($args[4], $args[5]);
                 return array(count($this->folders[$args[0]]), $this->get_message_list($args[0], array_slice(array_column($this->folders[$args[0]], 'uid'), $args[4], $args[5])));
             }
             public function get_conversation_page(...$args) {
@@ -338,7 +340,47 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
         $messages = new Hm_Conversations($mailbox, $this->specials);
         $messages->get_page('INBOX', 'ARRIVAL', true, 'ALL', 10, 2);
         $res = $messages->complete('INBOX', $this->in_folder($rows, 'INBOX'), true, array('ARRIVAL', true));
-        $this->assertSame(array(9, 5, 3), array_column($res, 'uid'));
+        $this->assertSame(array(5), array_column($res, 'uid'));
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_page_is_filled_when_the_server_only_gives_messages() {
+        $folder = array($this->message(9, 'm9'), $this->message(8, 'm8', 'm9'), $this->message(7, 'm7', 'm9 m8'), $this->message(6, 'm6'), $this->message(5, 'm5'), $this->message(4, 'm4'), $this->message(3, 'm3'));
+        $mailbox = $this->mailbox(array('INBOX' => $folder));
+        $cache = $this->cache();
+        $conversations = (new Hm_Conversations($mailbox))->use_cache($cache, 'srv1');
+        $this->assertSame(array(7, array_slice($folder, 0, 5)), $conversations->get_page('INBOX', 'ARRIVAL', true, 'ALL', 0, 3));
+        $this->assertSame(array(array(0, 3), array(3, 2)), $mailbox->pages);
+
+        $mailbox->pages = array();
+        $this->assertSame(array(4, 3), array_column($conversations->get_page('INBOX', 'ARRIVAL', true, 'ALL', 3, 3)[1], 'uid'));
+        $this->assertSame(array(array(5, 3)), $mailbox->pages);
+
+        $mailbox->pages = array();
+        Hm_Conversations::cache_changed($cache);
+        usleep(1000);
+        $conversations->get_page('INBOX', 'ARRIVAL', true, 'ALL', 3, 3);
+        $this->assertSame(array(array(3, 3)), $mailbox->pages);
+
+        $mailbox->pages = array();
+        (new Hm_Conversations($mailbox))->get_page('INBOX', 'ARRIVAL', true, 'ALL', 3, 3);
+        $this->assertSame(array(array(3, 3)), $mailbox->pages);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_page_is_filled_in_a_few_requests() {
+        $folder = array_map(function ($uid) { return $this->message($uid, 'm'.$uid, 'm20'); }, range(19, 10));
+        $mailbox = $this->mailbox(array('INBOX' => $folder));
+        list($total, $messages) = (new Hm_Conversations($mailbox))->get_page('INBOX', 'ARRIVAL', true, 'ALL', 0, 2);
+        $this->assertSame(10, $total);
+        $this->assertSame(array(array(0, 2), array(2, 1), array(3, 1), array(4, 1)), $mailbox->pages);
+        $this->assertCount(5, $messages);
     }
 
     /**

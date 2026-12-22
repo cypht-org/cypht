@@ -35,6 +35,9 @@ class Hm_Conversations {
     /* messages kept in the cache for each folder */
     const CACHE_SIZE = 2000;
 
+    /* more requests to fill a page of conversations when the server only gives messages */
+    const FILL_ROUNDS = 3;
+
     /* fields of the other messages of a conversation kept in the cache */
     const CACHE_FIELDS = array('uid', 'folder', 'message_id', 'references', 'in_reply_to', 'thread', 'google_thread_id', 'from', 'to', 'date', 'internal_date', 'attachments');
 
@@ -93,7 +96,10 @@ class Hm_Conversations {
         if (!$threads) {
             $page = $limit ? $this->mailbox->get_conversation_page($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, self::LIST_LIMIT) : false;
             $this->collapsed[$folder] = $page !== false;
-            return $page ?: $this->mailbox->get_messages($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
+            if ($page || !$limit) {
+                return $page ?: $this->mailbox->get_messages($folder, $sort, $reverse, $filter, $offset, $limit, $keyword, $trusted_senders, $include_preview, $active_body_structure);
+            }
+            return $this->fill_page($folder, array($sort, $reverse, $filter, $keyword, $trusted_senders, $include_preview, $active_body_structure), $offset, $limit);
         }
         $terms = $keyword ? array(array('TEXT', $keyword)) : array();
         foreach ($trusted_senders ?: array() as $sender) {
@@ -135,9 +141,10 @@ class Hm_Conversations {
         }
         if ($add_rows && !$this->get_threads($folder)) {
             $first = reset($rows);
-            $rows = add_conversation_rows($rows, array_filter($related, function ($msg) use ($folder) {
+            $in_folder = array_filter($related, function ($msg) use ($folder) {
                 return $msg['folder'] === $folder;
-            }), self::LIST_LIMIT, empty($this->collapsed[$folder]) ? $sort : array());
+            });
+            $rows = add_conversation_rows($rows, $in_folder, self::LIST_LIMIT, empty($this->collapsed[$folder]) ? $sort : array(), array_diff_key($related, $in_folder));
             $rows = array_map(function ($msg) use ($first) {
                 return array_merge($msg, array('server_id' => $first['server_id'], 'server_name' => $first['server_name'], 'folder' => $first['folder']));
             }, $rows);
@@ -185,6 +192,46 @@ class Hm_Conversations {
 
     private function cache_key($folder) {
         return 'conversations_'.$this->cache_id.'_'.bin2hex($folder);
+    }
+
+    /**
+     * Get messages until the page has as many conversations as asked. The next
+     * page starts after them, the position is kept in the cache.
+     * @param array $args sort, reverse, filter, keyword, trusted senders, preview, body structure
+     * @return array - [total messages found, messages of the page]
+     */
+    private function fill_page($folder, $args, $offset, $limit) {
+        list($sort, $reverse, $filter, $keyword, $trusted_senders, $include_preview, $active_body_structure) = $args;
+        $key = $this->cache_key($folder).'_pages_'.md5(serialize(array_slice($args, 0, 5)).$limit);
+        $pages = $this->cache ? $this->cache->get($key, array()) : array();
+        if (!is_array($pages) || ($pages['time'] ?? 0) <= (float) ($this->cache ? $this->cache->get(self::CACHE_CHANGED, 0) : 0)) {
+            $pages = array();
+        }
+        $start = $offset ? (int) ($pages['starts'][$offset] ?? $offset) : 0;
+        $position = $start;
+        $messages = array();
+        $total = 0;
+        for ($round = 0; $round <= self::FILL_ROUNDS; $round++) {
+            $missing = $limit - count(group_conversations($messages));
+            if ($missing <= 0 || ($round && $position >= $total)) {
+                break;
+            }
+            list($total, $found) = $this->mailbox->get_messages($folder, $sort, $reverse, $filter, $position, $missing, $keyword, $trusted_senders, $include_preview, $active_body_structure);
+            $messages = array_merge($messages, array_values($found));
+            $position += $missing;
+        }
+        if ($this->cache) {
+            if (($pages['total'] ?? null) !== $total) {
+                $pages = array('total' => $total, 'starts' => array());
+            }
+            $pages['time'] = microtime(true);
+            $pages['starts'][$offset + $limit] = min($position, $total);
+            $this->cache->set($key, $pages, self::CACHE_LIFETIME);
+        }
+        if ($messages && $position >= $total) {
+            $total = $offset + count(group_conversations($messages));
+        }
+        return array($total, $messages);
     }
 
     private function folder_validity($folder) {

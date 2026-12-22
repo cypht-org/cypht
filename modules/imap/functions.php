@@ -2164,23 +2164,36 @@ if (!hm_exists('conversation_search_ids')) {
 if (!hm_exists('add_conversation_rows')) {
     /**
      * Show a conversation on a single page when the server only sorts messages:
-     * add its messages from the next pages, not the ones a previous page has
+     * add its messages from the next pages, and leave out the conversations a
+     * previous page has
      * @param array $rows message list rows
      * @param array $others other messages of the folder
      * @param int $max messages per conversation
      * @param array $sort sort field and direction when the page is not the first one
+     * @param array $links messages of other folders, which only join conversations
      * @return array
      */
-    function add_conversation_rows($rows, $others, $max, $sort = array()) {
+    function add_conversation_rows($rows, $others, $max, $sort = array(), $links = array()) {
         $rows = array_values($rows);
         $field = array('ARRIVAL' => 'internal_date', 'DATE' => 'date')[$sort[0] ?? ''] ?? '';
-        $start = conversation_time($rows[0], $field);
-        $others = array_filter($others, function ($msg) use ($field, $start, $sort) {
-            $time = conversation_time($msg, $field);
-            return !$field || ($sort[1] ? $time <= $start : $time >= $start);
+        $start = array(conversation_time($rows[0], $field), $rows[0]['uid']);
+        $next = array_filter($others, function ($msg) use ($field, $start, $sort) {
+            $position = array(conversation_time($msg, $field), $msg['uid']);
+            if (!is_numeric($start[1]) || !is_numeric($position[1])) {
+                $position[1] = $start[1] = 0;
+            }
+            return !$field || ($sort[1] ? $position <= $start : $position >= $start);
         });
+        $messages = array_merge($rows, array_values(array_diff_key($others, $next)));
+        $shown = count($messages);
+        $messages = array_merge($messages, array_values($next));
         $res = $rows;
-        foreach (group_conversations(array_merge($rows, array_values($others))) as $group) {
+        foreach (group_conversations(array_merge($messages, array_values($links))) as $group) {
+            if (array_filter(array_keys($group), function ($key) use ($rows, $shown) { return $key >= count($rows) && $key < $shown; })) {
+                $res = array_diff_key($res, $group);
+                continue;
+            }
+            $group = array_intersect_key($group, $messages);
             $added = array_diff_key($group, $rows);
             $room = $max - count($group) + count($added);
             if (count($added) < count($group) && $room > 0) {
