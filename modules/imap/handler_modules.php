@@ -935,14 +935,10 @@ class Hm_Handler_imap_folder_page extends Hm_Handler_Module {
                     $this->out('imap_folder_detail', array_merge($folder, array('offset' => $offset, 'limit' => $limit)));
                 }
                 $this->out('folder_status', array('imap_'.$form['imap_server_id'].'_'.$form['folder'] => $mailbox->get_folder_state()));
-                if ($conversations && !empty($this->request->post['imap_conversation'])) {
+                if ($conversations) {
                     $this->session->close_early();
                     $add_rows = $filter === 'ALL' && !$keyword && !isset($this->request->get['screen_emails']);
                     $msgs = $conversations->complete(hex2bin($form['folder']), $msgs, $add_rows, $offset ? array($sort, $rev) : array());
-                }
-                elseif ($conversations) {
-                    $msgs = link_conversations($msgs, array(), Hm_Conversations::LIST_LIMIT);
-                    $this->out('conversations_pending', true);
                 }
             }
             $this->out('imap_mailbox_page', $msgs);
@@ -1584,12 +1580,11 @@ class Hm_Handler_imap_message_list extends Hm_Handler_Module {
                     $found[] = $msg;
                 }
                 $status['imap_'.$id.'_'.bin2hex($folder)] = $mailbox->get_folder_state(); // faster than get_folder_status; search already fetches folder state
-                if ($this->get('conversation_list', false) && !$expand_search && !empty($this->request->post['imap_conversation'])) {
+                if ($this->get('conversation_list', false) && !$expand_search) {
                     $found = (new Hm_Conversations($mailbox, get_special_folders($this, $id)))->complete($folder, $found);
                 }
                 elseif ($this->get('conversation_list', false)) {
                     $found = link_conversations($found, array(), Hm_Conversations::LIST_LIMIT);
-                    $this->out('conversations_pending', !$expand_search);
                 }
                 $messages = array_merge($messages, $found);
             }

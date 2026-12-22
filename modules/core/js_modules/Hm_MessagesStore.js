@@ -4,7 +4,6 @@
 class Hm_MessagesStore {
 
     static SOURCE_PREFS_KEY = 'combined_view_source_prefs';
-    static CONVERSATION_DATA = ['data-thread', 'data-related', 'data-more'];
 
     /**
      * @typedef {Object} RowObject
@@ -60,12 +59,9 @@ class Hm_MessagesStore {
      * When it works on multiple data-sources, you can pass messagesReadyCB to refresh the UI element, so
      * user doesn't have to wait for all sources to be loaded to see something on screen.
      *
-     * In a list of conversations the messages come first. With completeConversations, the rest of
-     * the conversations is asked afterwards and messagesReadyCB is called again when it is there.
-     *
      * @returns {Promise<this>}
      */
-    async load(reload = false, hideLoadingState = false, doNotFetch = false, messagesReadyCB = null, completeConversations = false) {
+    async load(reload = false, hideLoadingState = false, doNotFetch = false, messagesReadyCB = null) {
         const storedMessages = this.retrieveFromLocalStorage();
         if (storedMessages) {
             this.rows = storedMessages.rows;
@@ -100,28 +96,20 @@ class Hm_MessagesStore {
             const responses = Array.from(pendingResponses.values());
             pendingResponses.clear();
 
-            responses.forEach((response) => {
-                const { formatted_message_list: updatedMessages, pages, folder_status, do_not_flag_as_read_on_open, sourceId } = response;
+            responses.forEach(({ formatted_message_list: updatedMessages, pages, folder_status, do_not_flag_as_read_on_open, sourceId }) => {
                 // count and pages only available in non-combined pages where there is only one ajax call, so it is safe to overwrite
                 this.count = folder_status && Object.values(folder_status)[0]?.messages;
                 this.pages = parseInt(pages);
-                this.newMessages = response.isConversationUpdate ? [] : this.getNewMessages(updatedMessages);
+                this.newMessages = this.getNewMessages(updatedMessages);
 
                 if (typeof do_not_flag_as_read_on_open == 'boolean') {
                     this.flagAsReadOnOpen = !do_not_flag_as_read_on_open;
                 }
 
-                const previousIds = this.sources[sourceId] || [];
-                const ids = Object.keys(updatedMessages);
-                if (response.conversations_pending) {
-                    this.keepConversationData(updatedMessages);
-                    response.needsConversations = completeConversations && ids.length > 0 &&
-                        (!hideLoadingState || ids.length !== previousIds.length || ids.some(id => !previousIds.includes(id)));
+                if (this.sources[sourceId]) {
+                    this.rows = this.rows.filter(row => !this.sources[sourceId].includes(row['1']));
                 }
-                // the messages added to complete a conversation stay until it is completed again
-                const keptIds = response.needsConversations ? previousIds.filter(id => !ids.includes(id)) : [];
-                this.rows = this.rows.filter(row => !previousIds.includes(row['1']) || keptIds.includes(row['1']));
-                this.sources[sourceId] = [...ids, ...keptIds];
+                this.sources[sourceId] = Object.keys(updatedMessages);
                 for (const id in updatedMessages) {
                     if (this.rows.map(row => row['1']).indexOf(id) === -1) {
                         this.rows.push(updatedMessages[id]);
@@ -145,22 +133,8 @@ class Hm_MessagesStore {
             }
 
             responses.forEach(response => {
-                response.resolvePromise?.(response);
-                if (response.needsConversations) {
-                    this.fetchConversations(response).then(queueResponse);
-                }
+                response.resolvePromise(response);
             });
-        };
-
-        const queueResponse = (response) => {
-            pendingResponses.set(response.sourceId, response);
-
-            if (processingTimeout) {
-                clearTimeout(processingTimeout);
-            }
-
-            // Process after a short delay to allow batching
-            processingTimeout = setTimeout(processPendingResponses, 10);
         };
 
         await Promise.all(this.fetch(hideLoadingState).map((req) => {
@@ -169,7 +143,14 @@ class Hm_MessagesStore {
                 req.then((response) => {
                     this._cancelResolvers.delete(resolve);
                     response.resolvePromise = resolve;
-                    queueResponse(response);
+                    pendingResponses.set(response.sourceId, response);
+
+                    if (processingTimeout) {
+                        clearTimeout(processingTimeout);
+                    }
+
+                    // Process after a short delay to allow batching
+                    processingTimeout = setTimeout(processPendingResponses, 10);
                 }, (error) => {
                     // A source failed (network error, server error, rate-limit, etc.).
                     // Resolve with no data so Promise.all can settle and other sources
@@ -328,39 +309,6 @@ class Hm_MessagesStore {
                     reject
                 );
             });
-        });
-    }
-
-    /**
-     * Ask for the same messages with the rest of their conversations
-     *
-     * @param {Object} response - first response of the source
-     * @returns {Promise<Object>} the first response again when the request fails
-     */
-    fetchConversations(response) {
-        const config = this.getRequestConfigs().find(config => this.hashObject(config) === response.sourceId);
-        const result = (res) => ({...res, sourceId: response.sourceId, conversations_pending: false, needsConversations: false, isConversationUpdate: true, resolvePromise: null});
-        return new Promise((resolve) => {
-            if (!config) {
-                return;
-            }
-            Hm_Ajax.request([...config, { name: 'imap_conversation', value: 1 }], (res) => resolve(result(res || response)), [], true, undefined, true);
-        });
-    }
-
-    /**
-     * Copy what is already known about the conversations to the new version of the rows
-     *
-     * @param {Object.<String, RowObject>} updatedMessages
-     */
-    keepConversationData(updatedMessages) {
-        this.rows.filter(row => updatedMessages[row['1']]).forEach((row) => {
-            const previous = $(row['0'])[0];
-            const updated = $(updatedMessages[row['1']]['0'])[0];
-            Hm_MessagesStore.CONVERSATION_DATA.filter(name => previous.hasAttribute(name)).forEach((name) => {
-                updated.setAttribute(name, previous.getAttribute(name));
-            });
-            updatedMessages[row['1']]['0'] = updated.outerHTML;
         });
     }
 

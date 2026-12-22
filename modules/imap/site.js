@@ -440,7 +440,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
                     } else {
                         Hm_Utils.tbody().append(row);
                     }
-                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim() || ['data-references', 'data-attachments', ...Hm_MessagesStore.CONVERSATION_DATA].some(name => tableRow.attr(name) !== row.attr(name))) {
+                } else if (tableRow.attr('class').trim() !== $(row).attr('class').trim() || ['data-attachments', 'data-thread', 'data-related', 'data-more'].some(name => tableRow.attr(name) !== row.attr(name))) {
                     row.find('input[type=checkbox]').prop('checked', tableRow.find('input[type=checkbox]').prop('checked'));
                     tableRow.replaceWith(row);
                 }
@@ -466,7 +466,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
             const row = $(newMessage);
             triggerNewMessageEvent(row.data('uid'), row[0]);
         });
-    }, true);
+    });
 
     messages.forceGithubRefresh = false;
 

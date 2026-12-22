@@ -179,11 +179,16 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_row_data_lists_the_ids_of_the_thread() {
-        $ids = explode(' ', conversation_row_data($this->message())['references']);
-        sort($ids);
-        $this->assertSame(array('a@x.com', 'b@x.com', 'c@x.com'), $ids);
-        $this->assertSame('', conversation_row_data(array('from' => 'Bob <bob@x.com>'))['references']);
+    public function test_conversation_key_is_the_same_in_every_folder() {
+        $root = array('message_id' => '<a@x.com>');
+        $reply = array('message_id' => '<b@x.com>', 'in_reply_to' => '<a@x.com>', 'references' => '<a@x.com>');
+        $answer = array('message_id' => '<c@x.com>', 'in_reply_to' => '<b@x.com>', 'references' => '<a@x.com> <b@x.com>');
+        $key = conversation_key(array($root, $reply, $answer));
+        $this->assertSame(md5('<a@x.com>'), $key);
+        $this->assertSame($key, conversation_key(array($answer)));
+        $this->assertSame($key, conversation_key(array($reply, $answer, array('message_id' => '<z@x.com>', 'in_reply_to' => '<b@x.com>'))));
+        $this->assertSame(md5('T1'), conversation_key(array($root + array('thread' => 'T1'), $reply)));
+        $this->assertSame('', conversation_key(array(array('subject' => 'x'))));
     }
 
     /**
@@ -205,12 +210,12 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
      * @runInSeparateProcess
      */
     public function test_rows_carry_the_thread_only_in_conversation_lists() {
-        $row = $this->row($this->message());
-        $this->assertFalse($row->hasAttribute('data-references'));
+        $row = $this->row($this->message(array('conversation' => 'k1')));
+        $this->assertFalse($row->hasAttribute('data-thread'));
         $this->assertFalse($row->hasAttribute('data-hue'));
 
-        $row = $this->row($this->message(), array('conversation_list' => true));
-        $this->assertStringContainsString('a@x.com', $row->getAttribute('data-references'));
+        $row = $this->row($this->message(array('conversation' => 'k1')), array('conversation_list' => true));
+        $this->assertSame('k1', $row->getAttribute('data-thread'));
         $this->assertSame((string) conversation_avatar_hue('bob@x.com'), $row->getAttribute('data-hue'));
         $this->assertSame('c@x.com', $row->getAttribute('data-msg-id'));
         $this->assertSame('4', $row->getAttribute('data-uid'));
@@ -243,12 +248,12 @@ class Hm_Test_IMAP_Conversation_List extends TestCase {
      * @runInSeparateProcess
      */
     public function test_row_data_is_escaped() {
-        $row = $this->row($this->message(array('references' => '<a"onclick="alert(1)@x.com>')), array('conversation_list' => true));
+        $row = $this->row($this->message(array('message_id' => '<a"onclick="alert(1)@x.com>', 'conversation' => '"onclick="alert(1)')), array('conversation_list' => true));
         $this->assertFalse($row->hasAttribute('onclick'));
 
         $mod = new Hm_Output_Test(array(), array());
-        $res = message_list_row(array(), 'imap_1_2_3', 'email', $mod, '', '', '', array('references' => '"><b>'));
-        $this->assertStringContainsString('data-references="&quot;&gt;&lt;b&gt;"', $res[0]);
+        $res = message_list_row(array(), 'imap_1_2_3', 'email', $mod, '', '', '', array('thread' => '"><b>'));
+        $this->assertStringContainsString('data-thread="&quot;&gt;&lt;b&gt;"', $res[0]);
     }
 
     /**

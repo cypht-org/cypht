@@ -50,30 +50,10 @@ function conversationListSort() {
 }
 
 function groupConversationRows(rows) {
-    const parents = new Map();
-    const root = (id) => {
-        while (parents.get(id) !== id) {
-            id = parents.get(id);
-        }
-        return id;
-    };
-    const keys = rows.map((row, index) => {
-        const server = conversationRowId(row).split('_')[1];
-        const ids = [row.dataset.msgId, row.dataset.inReplyTo, row.dataset.references].join(' ').split(/[\s,<>]+/);
-        const key = '#' + index;
-        const thread = row.dataset.thread ? ['thread ' + row.dataset.thread] : [];
-        [key, ...[...thread, ...ids.filter(Boolean)].map(id => server + ' ' + id)].forEach((id) => {
-            if (!parents.has(id)) {
-                parents.set(id, id);
-            }
-            parents.set(root(id), root(key));
-        });
-        return key;
-    });
     const groups = new Map();
     rows.forEach((row, index) => {
-        const id = root(keys[index]);
-        groups.set(id, [...(groups.get(id) || []), row]);
+        const key = row.dataset.thread ? conversationRowId(row).split('_')[1] + ' ' + row.dataset.thread : '#' + index;
+        groups.set(key, [...(groups.get(key) || []), row]);
     });
     return [...groups.values()];
 }

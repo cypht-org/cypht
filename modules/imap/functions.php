@@ -1872,7 +1872,7 @@ if (!hm_exists('conversation_addresses')) {
 
 if (!hm_exists('conversation_row_data')) {
     /**
-     * Data attributes used to group the rows of a message list by conversation
+     * Data attributes of a row in a list of conversations
      * @param array $msg message list row
      * @param bool $sent true when the row shows the recipients instead of the sender
      * @return array
@@ -1880,13 +1880,7 @@ if (!hm_exists('conversation_row_data')) {
     function conversation_row_data($msg, $sent = false) {
         $contact = process_address_fld(conversation_addresses($sent ? ($msg['to'] ?? '') : ($msg['from'] ?? '')));
         $contact = reset($contact) ?: array('label' => '', 'email' => '');
-        $ids = conversation_message_ids(array(
-            'references' => $msg['references'] ?? '',
-            'in-reply-to' => $msg['in_reply_to'] ?? '',
-            'message-id' => $msg['message_id'] ?? '',
-        ));
         return array(
-            'references' => str_replace(array('<', '>'), '', implode(' ', $ids)),
             'hue' => conversation_avatar_hue(trim($contact['email']) ?: $contact['label']),
         );
     }
@@ -2214,6 +2208,26 @@ if (!hm_exists('add_conversation_rows')) {
     }
 }
 
+if (!hm_exists('conversation_key')) {
+    /**
+     * Key of a conversation, the same whatever folders its messages come from:
+     * the thread of the server, or else the first message of the conversation
+     * @param array $group messages of the conversation
+     * @return string
+     */
+    function conversation_key($group) {
+        $roots = array_filter(array_map('conversation_server_thread', $group), 'strlen') ?:
+            array_filter(array_map(function ($msg) {
+                return conversation_row_ids($msg)[0] ?? '';
+            }, $group), 'strlen');
+        if (!$roots) {
+            return '';
+        }
+        $counts = array_count_values($roots);
+        return md5(min(array_keys($counts, max($counts))));
+    }
+}
+
 if (!hm_exists('link_conversations')) {
     /**
      * Give each row of a message list the id of its conversation and the messages
@@ -2237,10 +2251,9 @@ if (!hm_exists('link_conversations')) {
                 return !array_intersect(parse_message_ids($msg['message_id'] ?? ''), $known);
             }));
             $room = max(0, $max - count($listed));
-            $ids = array_filter(array_map('conversation_server_thread', $group), 'strlen') ?:
-                array_merge(...array_map('conversation_row_ids', array_values($group)));
+            $conversation = conversation_key($group);
             foreach (array_keys($listed) as $key) {
-                $rows[$key]['conversation'] = $ids ? md5(min($ids)) : '';
+                $rows[$key]['conversation'] = $conversation;
                 $rows[$key]['conversation_related'] = $room ? array_slice($others, -$room) : array();
                 $rows[$key]['conversation_more'] = count($others) > $room;
             }
