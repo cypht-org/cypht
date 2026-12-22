@@ -63,10 +63,13 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
                 if ($sort) {
                     return array_column($this->folders[$folder], 'uid');
                 }
-                return array_column(array_filter($this->folders[$folder], function ($msg) use ($terms) {
-                    preg_match_all('/<[^>]+>/', $terms[0][0], $ids);
-                    preg_match_all('/X-GM-THRID (\d+)/', $terms[0][0], $threads);
-                    return array_intersect($ids[0], explode(' ', $msg['message_id'].' '.$msg['references'])) || in_array($msg['google_thread_id'] ?? '', $threads[1]);
+                $values = array();
+                foreach ($terms[0][1] as $term) {
+                    $values[$term[0]][] = $term[1];
+                }
+                return array_column(array_filter($this->folders[$folder], function ($msg) use ($values) {
+                    return array_intersect($values['HEADER REFERENCES'] ?? array(), explode(' ', $msg['message_id'].' '.$msg['references'])) ||
+                        in_array($msg['google_thread_id'] ?? '', $values['X-GM-THRID'] ?? array(), true);
                 }), 'uid');
             }
         };
@@ -119,9 +122,10 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
         $this->assertSame(array('Sent 3'), $this->names($res[0]['conversation_related']));
         $this->assertSame(array(), $res[1]['conversation_related']);
         $this->assertSame(array('Sent'), array_column($mailbox->searches, 0));
-        list($query, $since) = $mailbox->searches[0][2][0];
-        $this->assertStringEndsWith('HEADER REFERENCES "<alone@x.com>" SINCE', $query);
-        $this->assertSame(date('j-M-Y', strtotime($rows[1]['date']) - Hm_Conversations::LIST_DAYS * 86400), $since);
+        list($any, $since) = $mailbox->searches[0][2];
+        $this->assertSame('OR', $any[0]);
+        $this->assertSame(array('HEADER REFERENCES', '<alone@x.com>'), end($any[1]));
+        $this->assertSame(array('SINCE', date('j-M-Y', strtotime($rows[1]['date']) - Hm_Conversations::LIST_DAYS * 86400)), $since);
         $this->assertSame(array(), (new Hm_Conversations($mailbox))->complete('INBOX', array()));
     }
 
@@ -211,6 +215,6 @@ class Hm_Test_IMAP_Conversation_Search extends TestCase {
         $res = (new Hm_Conversations($mailbox))->complete('INBOX', $this->in_folder($rows, 'INBOX'));
         $this->assertSame(array('All 3'), $this->names($res[0]['conversation_related']));
         $this->assertSame(array('INBOX', 'All'), array_column($mailbox->searches, 0));
-        $this->assertSame('X-GM-THRID 77 SINCE', $mailbox->searches[0][2][0][0]);
+        $this->assertSame(array('OR', array(array('X-GM-THRID', '77'))), $mailbox->searches[0][2][0]);
     }
 }

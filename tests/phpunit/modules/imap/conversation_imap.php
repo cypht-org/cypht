@@ -58,6 +58,33 @@ class Hm_Test_Conversation_Imap extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
+    public function test_search_with_alternatives() {
+        $imap = $this->imap(array(), "* SEARCH 4 9\r\nA1 OK done\r\n");
+        $terms = array(array('OR', array(array('HEADER MESSAGE-ID', '<a@x.com>'), array('HEADER REFERENCES', '<a@x.com>'), array('X-GM-THRID', '77'))), array('SINCE', '1-Dec-2026'));
+        $this->assertSame(array('4', '9'), $imap->search('ALL', false, $terms));
+        $this->assertSame(array('UID SEARCH (ALL) ALL OR HEADER MESSAGE-ID "<a@x.com>" OR HEADER REFERENCES "<a@x.com>" X-GM-THRID 77 SINCE "1-Dec-2026" NOT DELETED'), $imap->sent);
+
+        $imap = $this->imap(array(), "* SEARCH 4\r\nA1 OK done\r\n");
+        $imap->search('ALL', false, array(array('OR', array(array('SUBJECT', 'a "b"'))), array('FROM', 'NOT bob@x.com')));
+        $this->assertSame(array('UID SEARCH (ALL) ALL SUBJECT "a \\"b\\"" NOT FROM "bob@x.com" NOT DELETED'), $imap->sent);
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
+    public function test_search_rejects_unsafe_terms() {
+        foreach (array(array(array('OR', array(array('SUBJECT', "a\r\nA1 LOGOUT")))), array(array('SUBJECT', array('a'))), array(array("TEXT\r\n", 'a'))) as $terms) {
+            $imap = $this->imap(array(), '');
+            $this->assertSame(array(), $imap->search('ALL', false, $terms));
+            $this->assertSame(array(), $imap->sent);
+        }
+    }
+
+    /**
+     * @preserveGlobalState disabled
+     * @runInSeparateProcess
+     */
     public function test_threads_without_the_extension() {
         $imap = $this->imap(array('sort', 'thread=orderedsubject'), '');
         $this->assertFalse($imap->get_threads());

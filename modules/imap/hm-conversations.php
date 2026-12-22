@@ -175,11 +175,11 @@ class Hm_Conversations {
         $since = date('j-M-Y', max(0, min($times) - ($view ? self::VIEW_DAYS : self::LIST_DAYS) * 86400));
         $gmail_threads = array_filter(array_unique(array_column($messages, 'google_thread_id')), 'ctype_digit');
         if ($gmail_threads) {
-            $query = join_search_criteria(array_map(function ($id) { return 'X-GM-THRID '.$id; }, $gmail_threads));
-            return array_merge($related, $this->search($folders, $query, $since, $known, $limit, $view));
+            $terms = array_map(function ($id) { return array('X-GM-THRID', $id); }, $gmail_threads);
+            return array_merge($related, $this->search($folders, $terms, $since, $known, $limit, $view));
         }
         $messages = array_merge($messages, $related);
-        $found = $this->search($folders, message_ids_search_query(conversation_search_ids($messages, $view ? 20 : 4)), $since, $known, $limit, $view);
+        $found = $this->search($folders, message_ids_search_terms(conversation_search_ids($messages, $view ? 20 : 4)), $since, $known, $limit, $view);
         $related = array_merge($related, $found);
         if (!$view) {
             return $related;
@@ -194,19 +194,19 @@ class Hm_Conversations {
             if ($threads !== false) {
                 $folders[] = $folder;
             }
-            $related = array_merge($related, $this->search($folders, message_ids_search_query($parents), $since, $known, $limit, $view));
+            $related = array_merge($related, $this->search($folders, message_ids_search_terms($parents), $since, $known, $limit, $view));
         }
         return $related;
     }
 
-    private function search($folders, $query, $since, $known, $limit, $include_preview) {
+    private function search($folders, $alternatives, $since, $known, $limit, $include_preview) {
         $messages = array();
-        foreach ($query ? $folders : array() as $name) {
+        foreach ($alternatives ? $folders : array() as $name) {
             $start = microtime(true);
             if ($start + $this->slowest > $this->deadline) {
                 break;
             }
-            $uids = array_diff($this->mailbox->search($name, 'ALL', array(array($query.' SINCE', $since))) ?: array(), $known[$name] ?? array());
+            $uids = array_diff($this->mailbox->search($name, 'ALL', array(array('OR', $alternatives), array('SINCE', $since))) ?: array(), $known[$name] ?? array());
             rsort($uids);
             $messages = array_merge($messages, $this->fetch($name, array_slice($uids, 0, 10 * $limit), $include_preview));
             $this->slowest = max($this->slowest, microtime(true) - $start);

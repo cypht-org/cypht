@@ -1451,12 +1451,9 @@ if (!class_exists('Hm_IMAP')) {
             elseif (!$this->is_clean($target, 'keyword')) {
                 return array();
             }
-            if (!empty($terms)) {
-                foreach ($terms as $vals) {
-                    if (!$this->is_clean($vals[0], 'search_str') || !$this->is_clean($vals[1], 'search_str')) {
-                        return array();
-                    }
-                }
+            $fld = $this->search_criteria($terms);
+            if ($fld === false) {
+                return array();
             }
             $original_uids_order = $uids;
             if (!empty($uids)) {
@@ -1476,21 +1473,6 @@ if (!class_exists('Hm_IMAP')) {
             }
             else {
                 $charset = '';
-            }
-            if (!empty($terms)) {
-                $flds = array();
-                foreach ($terms as $vals) {
-                    if (mb_substr($vals[1], 0, 4) == 'NOT ') {
-                        $flds[] = 'NOT '.$vals[0].' "'.str_replace('"', '\"', mb_substr($vals[1], 4)).'"';
-                    }
-                    else {
-                        $flds[] = $vals[0].' "'.str_replace('"', '\"', $vals[1]).'"';
-                    }
-                }
-                $fld = ' '.implode(' ', $flds);
-            }
-            else {
-                $fld = '';
             }
             if ($exclude_deleted) {
                 $fld .= ' NOT DELETED';
@@ -1550,6 +1532,43 @@ if (!class_exists('Hm_IMAP')) {
                 return $this->cache_return_val($res, $cache_command);
             }
             return $res;
+        }
+
+        /**
+         * Build the criteria of a SEARCH or SORT command
+         * @param array $terms list of [field, value], a value starting with "NOT " negates the term,
+         *                     ['OR', list of terms] matches any of them
+         * @return string|false criteria with a leading space, false when a term is not valid
+         */
+        protected function search_criteria($terms) {
+            $flds = array();
+            foreach ($terms ?: array() as $vals) {
+                if ($vals[0] === 'OR' && is_array($vals[1])) {
+                    $alternatives = array();
+                    foreach ($vals[1] as $term) {
+                        $alternative = $this->search_criteria(array($term));
+                        if ($alternative === false) {
+                            return false;
+                        }
+                        $alternatives[] = ltrim($alternative);
+                    }
+                    $query = array_pop($alternatives);
+                    while ($alternatives) {
+                        $query = 'OR '.array_pop($alternatives).' '.$query;
+                    }
+                    if ($query !== null) {
+                        $flds[] = $query;
+                    }
+                    continue;
+                }
+                if (!is_string($vals[1]) || !$this->is_clean($vals[0], 'search_str') || !$this->is_clean($vals[1], 'search_str')) {
+                    return false;
+                }
+                $not = mb_substr($vals[1], 0, 4) == 'NOT ';
+                $value = $not ? mb_substr($vals[1], 4) : $vals[1];
+                $flds[] = ($not ? 'NOT ' : '').$vals[0].' '.(ctype_digit($value) ? $value : '"'.str_replace('"', '\"', $value).'"');
+            }
+            return $flds ? ' '.implode(' ', $flds) : '';
         }
 
         /**
@@ -2471,33 +2490,15 @@ if (!class_exists('Hm_IMAP')) {
             if (!$this->is_clean($sort, 'keyword') || !$this->is_clean($filter, 'keyword') || !$this->is_supported('SORT')) {
                 return [];
             }
-            if (!empty($terms)) {
-                foreach ($terms as $vals) {
-                    if (!$this->is_clean($vals[0], 'search_str') || !$this->is_clean($vals[1], 'search_str')) {
-                        return [];
-                    }
-                }
+            $fld = $this->search_criteria($terms);
+            if ($fld === false) {
+                return [];
             }
             if ($this->search_charset) {
                 $charset = mb_strtoupper($this->search_charset).' ';
             }
             else {
                 $charset = 'US-ASCII ';
-            }
-            if (!empty($terms)) {
-                $flds = array();
-                foreach ($terms as $vals) {
-                    if (mb_substr($vals[1], 0, 4) == 'NOT ') {
-                        $flds[] = 'NOT '.$vals[0].' "'.str_replace('"', '\"', mb_substr($vals[1], 4)).'"';
-                    }
-                    else {
-                        $flds[] = $vals[0].' "'.str_replace('"', '\"', $vals[1]).'"';
-                    }
-                }
-                $fld = ' '.implode(' ', $flds);
-            }
-            else {
-                $fld = '';
             }
             if ($exclude_deleted) {
                 $fld .= ' NOT DELETED';

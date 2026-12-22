@@ -1765,39 +1765,23 @@ if (!hm_exists('conversation_view_enabled')) {
     }
 }
 
-if (!hm_exists('message_ids_search_query')) {
+if (!hm_exists('message_ids_search_terms')) {
     /**
-     * Build an IMAP SEARCH query matching messages whose Message-ID, In-Reply-To
-     * or References header contains one of the given message ids
-     * @param array $ids message ids, angle brackets included
-     * @return string empty when no valid id is given
+     * Search terms matching the messages that have or refer to one of the ids
+     * @param array $ids message ids
+     * @return array terms for Hm_Mailbox::search() inside an OR term
      */
-    function message_ids_search_query($ids) {
-        $criteria = array();
+    function message_ids_search_terms($ids) {
+        $terms = array();
         foreach (array_unique(array_filter($ids, 'is_string')) as $id) {
             if (!preg_match('/^<[^<>\s"\\\\]+>$/', $id)) {
                 continue;
             }
             foreach (array('MESSAGE-ID', 'IN-REPLY-TO', 'REFERENCES') as $header) {
-                $criteria[] = sprintf('HEADER %s "%s"', $header, $id);
+                $terms[] = array('HEADER '.$header, $id);
             }
         }
-        return join_search_criteria($criteria);
-    }
-}
-
-if (!hm_exists('join_search_criteria')) {
-    /**
-     * Build an IMAP SEARCH query matching any of the criteria
-     * @param array $criteria search criteria
-     * @return string
-     */
-    function join_search_criteria($criteria) {
-        $query = array_pop($criteria) ?? '';
-        while ($criteria) {
-            $query = 'OR '.array_pop($criteria).' '.$query;
-        }
-        return $query;
+        return $terms;
     }
 }
 

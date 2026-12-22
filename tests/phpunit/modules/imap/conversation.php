@@ -12,23 +12,21 @@ class Hm_Test_IMAP_Conversation extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_message_ids_search_query() {
-        $this->assertEquals('', message_ids_search_query(array()));
+    public function test_message_ids_search_terms() {
+        $this->assertEquals(array(), message_ids_search_terms(array()));
         $this->assertEquals(
-            'OR HEADER MESSAGE-ID "<a@x.com>" OR HEADER IN-REPLY-TO "<a@x.com>" HEADER REFERENCES "<a@x.com>"',
-            message_ids_search_query(array('<a@x.com>'))
+            array(array('HEADER MESSAGE-ID', '<a@x.com>'), array('HEADER IN-REPLY-TO', '<a@x.com>'), array('HEADER REFERENCES', '<a@x.com>')),
+            message_ids_search_terms(array('<a@x.com>'))
         );
-        $query = message_ids_search_query(array('<a@x.com>', '<b@x.com>', '<a@x.com>'));
-        $this->assertEquals(5, substr_count($query, 'OR '));
-        $this->assertEquals(6, substr_count($query, 'HEADER '));
+        $this->assertCount(6, message_ids_search_terms(array('<a@x.com>', '<b@x.com>', '<a@x.com>')));
     }
 
     /**
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_message_ids_search_query_rejects_unsafe_ids() {
-        $this->assertEquals('', message_ids_search_query(array('<a@x.com>" OR ALL "', "<a@x.com>\r\nA1 LOGOUT", 'a@x.com', null)));
+    public function test_message_ids_search_terms_reject_unsafe_ids() {
+        $this->assertEquals(array(), message_ids_search_terms(array('<a@x.com>" OR ALL "', "<a@x.com>\r\nA1 LOGOUT", 'a@x.com', null)));
     }
 
     /**
