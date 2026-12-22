@@ -331,7 +331,7 @@ class Hm_Cal_Event {
         if ($start && $end) {
             $ts = $this->check_start_date($start, $end);
             if ($ts) {
-                if ($ts >= $start && $ts < $end) {
+                if ($ts > $start && $ts < $end) {
                     $times[] = $ts;
                 }
                 $times = array_merge($times, $this->check_repeat($start, $end, $ts));

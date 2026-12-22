@@ -75,41 +75,10 @@ class Hm_Handler_process_add_event extends Hm_Handler_Module {
                         Hm_Msgs::add('Event Created');
                         $this->session->record_unsaved('Calendar updated');
                         $this->user_config->set('calendar_events', $cal_events->dump());
-                        $this->out('calendar_event_created', true);
                     }
                 }
             }
         }
-    }
-}
-
-/**
- * Compare the events of a conversation with the calendar
- * @subpackage calendar/handler
- */
-class Hm_Handler_conversation_calendar extends Hm_Handler_Module {
-    public function process() {
-        $events = $this->get('conversation_events', array());
-        if (!$events) {
-            return;
-        }
-        $store = new Hm_Cal_Event_Store();
-        $store->load($this->user_config->get('calendar_events', array()));
-        $res = array();
-        foreach ($events as $index => $event) {
-            $day = date('Y-m-d', $event['start']);
-            $res[$index] = array('added' => false, 'same_day' => array());
-            foreach ($store->in_date_range($day, date('Y-m-d', strtotime('+1 day', $event['start'])))[$day] ?? array() as $other) {
-                if ($other['ts'] === $event['start'] && $other['title'] === $event['title']) {
-                    $res[$index]['added'] = true;
-                }
-                else {
-                    $res[$index]['same_day'][] = $other;
-                }
-            }
-            usort($res[$index]['same_day'], function ($a, $b) { return $a['ts'] <=> $b['ts']; });
-        }
-        $this->out('conversation_calendar', $res);
     }
 }
 

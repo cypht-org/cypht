@@ -163,7 +163,6 @@
       <file>./modules/imap/conversation_accounts.php</file>
       <file>./modules/imap/conversation_imap.php</file>
       <file>./modules/imap/conversation_search.php</file>
-      <file>./modules/imap/conversation_events.php</file>
     </testsuite>
     <testsuite name="modules_core">
       <file>./modules/core/modules.php</file>

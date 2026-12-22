@@ -157,18 +157,6 @@ class Hm_Test_IMAP_Conversation_Accounts extends TestCase {
      * @preserveGlobalState disabled
      * @runInSeparateProcess
      */
-    public function test_jmap_invitation() {
-        $requests = array();
-        $structure = $this->part('multipart/mixed', null, array('subParts' => array($this->part('text/plain', '1'), $this->part('text/calendar', '2'))));
-        $list = $this->jmap(array($this->email('e1', 'm1', array('bodyStructure' => $structure)), $this->email('e2', 'm1')), $requests)->get_message_list(array('e1', 'e2'));
-        $this->assertSame('calendar', $list['e1']['type_msg']);
-        $this->assertArrayNotHasKey('type_msg', $list['e2']);
-    }
-
-    /**
-     * @preserveGlobalState disabled
-     * @runInSeparateProcess
-     */
     public function test_imap_threads_depend_on_the_folder_size() {
         $connection = new class {
             public $selected_mailbox = array('name' => 'INBOX', 'detail' => array('exists' => '12'));

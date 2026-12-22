@@ -2426,14 +2426,10 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
             array_unshift($messages, $mark_own(array_merge(reset($message), array('folder' => $current))));
         }
         $text_only = $this->user_config->get('text_only_setting', false);
-        $position = null;
         foreach ($messages as $index => $msg) {
             $messages[$index] += array('attachments' => array());
             $is_current = $msg['folder'] === $current && (string) $msg['uid'] === (string) $form['imap_msg_uid'];
-            if ($is_current) {
-                $position = $index;
-            }
-            elseif ($index !== array_key_last($messages) && !is_conversation_event($msg)) {
+            if (!$is_current && $index !== array_key_last($messages)) {
                 continue;
             }
             if ($alone) {
@@ -2446,12 +2442,9 @@ class Hm_Handler_imap_message_conversation extends Hm_Handler_Module {
                 }
             }
             $messages[$index]['attachments'] = conversation_attachments($struct ?: array(), $msg['uid']);
-            $part = conversation_event_part($struct ?: array());
-            $messages[$index]['event'] = $part === null ? array() : (new Hm_Calendar_Invite())->parse($mailbox->get_message_content($msg['folder'], $msg['uid'], $part));
         }
         $this->out('conversation_messages', $messages);
         $this->out('conversations_pending', $alone);
-        $this->out('conversation_events', conversation_events($messages, $position));
         $this->out('conversation_current', array('folder' => $current, 'uid' => $form['imap_msg_uid']));
         $this->out('conversation_server_id', $form['imap_server_id']);
         $this->out('conversation_archive_folder', $specials['archive'] ?? '');
