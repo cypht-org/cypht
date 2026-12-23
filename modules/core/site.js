@@ -827,10 +827,10 @@ function Message_List() {
         var class_name = false;
         var index;
         for (index in selected) {
-            const uid = selected[index].split('_')[2];
+            const rowId = selected[index];
             const store = new Hm_MessagesStore(getListPathParam(), Hm_Utils.get_url_page_number(), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
             store.load().then(store => {
-                store.removeRow(uid);
+                store.removeRow(rowId);
             });
 
             class_name = selected[index];
@@ -1056,8 +1056,9 @@ function Message_List() {
         const messages = new Hm_MessagesStore(listPath, Hm_Utils.get_url_page_number(), filter, getParam('sort'));
         messages.load(false, true, false, function() {
             $('div.prev, div.next').remove();
-            const next = messages.getNextRowForMessage(msgUid);
-            const prev = messages.getPreviousRowForMessage(msgUid);
+            const rowId = Hm_MessagesStore.getRowId(getListPathParam(), msgUid);
+            const next = messages.getNextRowForMessage(rowId);
+            const prev = messages.getPreviousRowForMessage(rowId);
             if (prev) {
                 const prevSubject = $(prev['0']).find('.subject a');
                 prevUrl = new URL(prevSubject.prop('href'));

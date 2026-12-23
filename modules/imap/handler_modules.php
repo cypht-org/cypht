@@ -1179,7 +1179,7 @@ class Hm_Handler_imap_snooze_message extends Hm_Handler_Module {
             if ($mailbox && $mailbox->authed()) {
                 $folder = hex2bin($folder);
                 if (snooze_message($mailbox, $msg_id, $folder, $snooze_tag)) {
-                    $snoozed_messages[] = $msg_id;
+                    $snoozed_messages[] = 'imap_'.$msg_part;
                 }
             }
         }

@@ -78,9 +78,8 @@ function handleMessagesDragAndDrop() {
                 async (res) =>{
                     const store = new Hm_MessagesStore(getListPathParam(), Hm_Utils.get_url_page_number(), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
                     await store.load(false, true, true);
-                    const moveResponses = Object.values(res['move_responses']);
-                    moveResponses.forEach((response) => {
-                        store.removeRow(response.oldUid);
+                    Object.values(res['move_count']).forEach((rowId) => {
+                        store.removeRow(rowId);
                     });
                     display_imap_mailbox(store.rows, store.list, store);
                 }

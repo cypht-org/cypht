@@ -161,7 +161,7 @@ var imap_delete_message = function(state, supplied_uid, supplied_detail) {
                     }
                     const store = new Hm_MessagesStore(listPath, Hm_Utils.get_url_page_number(), filter, getParam('sort'));
                     store.load();
-                    store.removeRow(uid);
+                    store.removeRow(`imap_${detail.server_id}_${uid}_${detail.folder}`);
                     if (Hm_Utils.get_from_global('msg_uid', false)) {
                         return;
                     }
@@ -429,12 +429,11 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
     messages.forceGithubRefresh = forceGithubRefresh;
     await messages.load(reload, processInTheBackground, false, () => {
         if (processInTheBackground || Hm_Utils.rows().length) {
-            for (let row of messages.rows) {
-                row = $(row['0']);
-                const rowUid = row.data('uid');
-                const tableRow = Hm_Utils.tbody().find(`tr[data-uid="${rowUid}"]`);
+            for (const [index, messageRow] of messages.rows.entries()) {
+                const row = $(messageRow['0']);
+                // The first class of a table row is its id
+                const tableRow = Hm_Utils.tbody().find('tr.' + Hm_Utils.clean_selector(messageRow['1']));
                 if (!tableRow.length) {
-                    const index = messages.rows.map(r => $(r['0']).data('uid')).indexOf(rowUid);
                     if ((Hm_Utils.rows().length - 1) >= index) {
                         Hm_Utils.rows().eq(index).before(row);
                     } else {
@@ -445,7 +444,7 @@ async function select_imap_folder(path, page = 1, reload, processInTheBackground
                 }
             }
             Hm_Utils.rows().each(function() {
-                if (!messages.getRowByUid($(this).data('uid'))) {
+                if (!messages.getRowById(this.classList[0])) {
                     $(this).remove();
                 }
             });
@@ -639,7 +638,7 @@ async function markPrefetchedMessagesAsRead(uid) {
         return;
     }
 
-    if (messages.markRowAsRead(uid)) {
+    if (messages.markRowAsRead(msgId)) {
         const folderId = `${detail.type}_${detail.server_id}_${detail.folder}`;
         Hm_Folders.unread_counts[folderId] -= 1;
         Hm_Folders.update_unread_counts(folderId);
@@ -1130,10 +1129,11 @@ var imap_perform_move_copy = function(dest_id, context, action = null) {
                 var index;
                 const store = new Hm_MessagesStore(getListPathParam(), Hm_Utils.get_url_page_number(), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
                 await store.load(false, true, true);
-                const moveResponses = Object.values(res['move_responses']);
-                moveResponses.forEach((response) => {
-                    store.removeRow(response.oldUid);
-                });
+                if (action == 'move' || action == 'screen_mail') {
+                    Object.values(res.move_count).forEach((rowId) => {
+                        store.removeRow(rowId);
+                    });
+                }
                 if (getPageNameParam() == 'message_list') {
                     Hm_Message_List.reset_checkboxes();
                     if (action == 'move' || action == 'screen_mail') {

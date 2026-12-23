@@ -189,12 +189,25 @@ class Hm_MessagesStore {
     }
 
     /**
+     * Build the id of a row. The uid alone does not identify a message in the combined views,
+     * because it is only unique inside one folder of one account.
      *
-     * @param {String} uid the id of the message to be marked as read
+     * @param {String} listPath the path of the folder or feed that contains the message
+     * @param {String} uid
+     * @returns {String} the IMAP key of the row
+     */
+    static getRowId(listPath, uid) {
+        const [type, serverId, ...folder] = listPath.split('_');
+        return [type, serverId, uid, ...folder].join('_');
+    }
+
+    /**
+     *
+     * @param {String} rowId the id of the row to be marked as read
      * @returns {Boolean} true if the message was marked as read, false otherwise
      */
-    markRowAsRead(uid) {
-        const row = this.getRowByUid(uid);
+    markRowAsRead(rowId) {
+        const row = this.getRowById(rowId);
 
         if (row) {
             const htmlRow = $(row['0']);
@@ -214,11 +227,11 @@ class Hm_MessagesStore {
 
     /**
      *
-     * @param {*} uid
+     * @param {String} rowId
      * @returns {RowObject|false} the next row entry if found, false otherwise
      */
-    getNextRowForMessage(uid) {
-        const row = this.getRowByUid(uid);
+    getNextRowForMessage(rowId) {
+        const row = this.getRowById(rowId);
 
         if (row) {
             const index = this.rows.indexOf(row);
@@ -232,11 +245,11 @@ class Hm_MessagesStore {
 
     /**
      *
-     * @param {*} uid
+     * @param {String} rowId
      * @returns {RowObject|false} the previous row entry if found, false otherwise
      */
-    getPreviousRowForMessage(uid) {
-        const row = this.getRowByUid(uid);
+    getPreviousRowForMessage(rowId) {
+        const row = this.getRowById(rowId);
         if (row) {
             const index = this.rows.indexOf(row);
             const previousRow = this.rows[index - 1];
@@ -247,8 +260,8 @@ class Hm_MessagesStore {
         return false;
     }
 
-    removeRow(uid) {
-        const row = this.getRowByUid(uid);
+    removeRow(rowId) {
+        const row = this.getRowById(rowId);
         if (row) {
             this.rows = this.rows.filter(r => r !== row);
             this.saveToLocalStorage();
@@ -256,8 +269,8 @@ class Hm_MessagesStore {
 
     }
 
-    updateRow(uid, html) {
-        const row = this.getRowByUid(uid);
+    updateRow(rowId, html) {
+        const row = this.getRowById(rowId);
         if (row) {
             row['0'] = html;
             this.saveToLocalStorage();
@@ -271,9 +284,7 @@ class Hm_MessagesStore {
         const newMessages = [];
 
         fetchedRowsValues.forEach(fetchedRow => {
-            const isNew = !actualRows.some(actualRow => {
-                return $(actualRow['0']).data('uid') === $(fetchedRow['0']).data('uid');
-            });
+            const isNew = !actualRows.some(actualRow => actualRow['1'] === fetchedRow['1']);
             if (isNew) {
                 const row = $(fetchedRow['0']);
                 if (row.hasClass('unseen')) {
@@ -545,11 +556,11 @@ class Hm_MessagesStore {
      * @property {Number} index - The index of the row
      * @property {RowEntry} value - The row entry
      *
-     * @param {String} uid
+     * @param {String} rowId
      * @returns {RowOutput|false} row - The row object if found, false otherwise
      */
-    getRowByUid(uid) {
-        const row = this.rows.find(row => $(row['0']).attr('data-uid') == uid);
+    getRowById(rowId) {
+        const row = this.rows.find(row => row['1'] === rowId);
 
         if (row) {
             return row;
