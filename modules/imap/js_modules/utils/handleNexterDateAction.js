@@ -37,7 +37,7 @@ function processNextActionDate(e) {
                     Hm_Utils.remove_from_local_storage(getMessageStorageKey(getMessageUidParam()));
 
                     const store = new Hm_MessagesStore(getParam('list_parent'), getParam('list_page'), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
-                    store.load(false, true, true).then((store) => store.removeRow(getMessageUidParam()));
+                    store.load(false, true, true).then((store) => store.removeRow(Hm_MessagesStore.getRowId(getListPathParam(), getMessageUidParam())));
 
                     navigate(`?page=message_list&list_path=${getParam('list_parent')}&list_page=${getParam('list_page')}&sort=${getParam('sort')}`);
                 }
@@ -61,8 +61,8 @@ function processNextActionDate(e) {
                     const store = new Hm_MessagesStore(path, Hm_Utils.get_url_page_number(), `${getParam('keyword')}_${getParam('filter')}`, getParam('sort'));
                     await store.load(false, true, true);
 
-                    snoozedMessages.forEach((msg) => {
-                        store.removeRow(msg);
+                    snoozedMessages.forEach((rowId) => {
+                        store.removeRow(rowId);
                     });
                     if (getPageNameParam() == 'message_list') {
                         display_imap_mailbox(store.rows, store.list, store);

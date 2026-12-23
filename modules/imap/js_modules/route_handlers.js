@@ -27,8 +27,9 @@ function applyImapMessageContentPageHandlers(routeParams) {
     const listPath = routeParams.list_parent || routeParams.list_path;
     const messages = new Hm_MessagesStore(listPath, routeParams.list_page, `${routeParams.keyword}_${routeParams.filter}`, getParam('sort'));
     messages.load(false);
-    const next = messages.getNextRowForMessage(routeParams.uid);
-    const prev = messages.getPreviousRowForMessage(routeParams.uid);
+    const rowId = Hm_MessagesStore.getRowId(routeParams.list_path, routeParams.uid);
+    const next = messages.getNextRowForMessage(rowId);
+    const prev = messages.getPreviousRowForMessage(rowId);
     if (next) {
         const nextHref = $(next['0']).find(".subject a").prop('href');
         const nextListPath = new URLSearchParams(nextHref.split('?')[1]).get('list_path');
